@@ -1,0 +1,15 @@
+web.willowchat.biz.id {
+	reverse_proxy web:80
+}
+
+matrix.willowchat.biz.id {
+	@wellknown path /.well-known/matrix/client
+	handle @wellknown {
+		header Access-Control-Allow-Origin "*"
+		header Content-Type "application/json"
+		respond `{"m.homeserver":{"base_url":"https://matrix.willowchat.biz.id"}}` 200
+	}
+
+	reverse_proxy /_matrix/* synapse:8008
+	reverse_proxy /_synapse/client/* synapse:8008
+}
