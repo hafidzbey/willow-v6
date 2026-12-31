@@ -12,9 +12,8 @@ if [ ! -f "./synapse/homeserver.yaml" ]; then
     -e SYNAPSE_REPORT_STATS=no \
     ghcr.io/element-hq/synapse:latest generate
 
-  # Apply Willow v6 Postgres + open registration settings
-  cat > ./synapse/homeserver.yaml <<EOF
-server_name: "${DOMAIN}"
+  docker run --rm -v "$(pwd)/synapse:/data" alpine sh -c "cat > /data/homeserver.yaml <<'EOF'
+server_name: \"${DOMAIN}\"
 pid_file: /data/homeserver.pid
 listeners:
   - port: 8008
@@ -37,11 +36,13 @@ database:
 enable_registration: true
 enable_registration_without_verification: true
 report_stats: false
-signing_key_path: "/data/${DOMAIN}.signing.key"
+signing_key_path: \"/data/${DOMAIN}.signing.key\"
+media_store_path: \"/data/media_store\"
 experimental_features:
   msc3266_enabled: true
   msc4140_enabled: true
 EOF
+chown -R 991:991 /data"
 else
   echo "[1/3] Synapse homeserver.yaml sudah ada, melewati generate."
 fi

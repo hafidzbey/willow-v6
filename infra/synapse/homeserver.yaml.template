@@ -19,7 +19,7 @@ database:
   name: psycopg2
   args:
     user: synapse
-    password: willow_synapse_dev_password
+    password: willow_synapse_prod_password
     database: synapse
     host: postgres
     cp_min: 5
@@ -30,6 +30,7 @@ enable_registration_without_verification: true
 
 report_stats: false
 signing_key_path: "/data/willow.local.signing.key"
+media_store_path: "/data/media_store"
 
 # Allow Willow custom event namespaces (id.willow.*)
 experimental_features:
