@@ -1,0 +1,37 @@
+# Synapse Homeserver Template for Willow v6 (Matrix Spec v1.20)
+# Copy to homeserver.yaml and generate signing key before starting:
+#   docker run --rm -v ./synapse:/data -e SYNAPSE_SERVER_NAME=willow.local -e SYNAPSE_REPORT_STATS=no ghcr.io/element-hq/synapse:latest generate
+
+server_name: "willow.local"
+pid_file: /data/homeserver.pid
+
+listeners:
+  - port: 8008
+    tls: false
+    type: http
+    x_forwarded: true
+    bind_addresses: ['0.0.0.0']
+    resources:
+      - names: [client, federation]
+        compress: false
+
+database:
+  name: psycopg2
+  args:
+    user: synapse
+    password: willow_synapse_dev_password
+    database: synapse
+    host: postgres
+    cp_min: 5
+    cp_max: 10
+
+enable_registration: true
+enable_registration_without_verification: true
+
+report_stats: false
+signing_key_path: "/data/willow.local.signing.key"
+
+# Allow Willow custom event namespaces (id.willow.*)
+experimental_features:
+  msc3266_enabled: true
+  msc4140_enabled: true

@@ -1,0 +1,1 @@
+# Willow Android Proguard rules

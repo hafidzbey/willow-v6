@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+@theme {
+  --color-willow-primary: #078744;
+  --color-willow-accent: #07c160;
+  --color-willow-soft: #e6f8ec;
+  --color-willow-soft-text: #087f43;
+  --color-willow-bg: #f5f9f6;
+  --color-willow-surface: #ffffff;
+  --color-willow-ink: #172b22;
+  --color-willow-muted: #6b6c80;
+  --color-willow-outline: #e6e7eb;
+  --color-willow-danger: #b02839;
+  --color-willow-warning: #ffad42;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    font-family: Roboto, Inter, system-ui, -apple-system, sans-serif;
+    color: var(--color-willow-ink);
+    background: linear-gradient(155deg, #e8f4ec 0%, #f5f9f6 52%, #e3efe7 100%);
+    -webkit-tap-highlight-color: transparent;
+  }
+}

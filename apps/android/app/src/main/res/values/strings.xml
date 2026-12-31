@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Willow</string>
+    <string name="tagline">The World, In Sync.</string>
+    <string name="demo_banner_label">Prototipe Produk · Data Contoh (Bukan Produksi)</string>
+    <string name="nav_chats">Obrolan</string>
+    <string name="nav_tasks">Tugas</string>
+    <string name="nav_memory">Memori</string>
+    <string name="nav_contacts">Kontak</string>
+    <string name="nav_notifications">Notifikasi</string>
+    <string name="nav_settings">Saya</string>
+    <string name="nav_miniapps">Mini Apps</string>
+    <string name="action_continue">Lanjut</string>
+    <string name="action_close">Tutup</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_send">Kirim</string>
+    <string name="action_copy">Salin</string>
+    <string name="action_copied">Tersalin!</string>
+    <string name="action_share">Bagikan</string>
+    <string name="action_invite">Undang</string>
+    <string name="cd_willow_logo">Willow logo</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_notifications">Notifikasi</string>
+    <string name="cd_miniapps">Aplikasi Mini</string>
+    <string name="cd_attach_file">Lampirkan berkas</string>
+    <string name="cd_voice_note">Catatan suara</string>
+    <string name="cd_send_message">Kirim pesan</string>
+    <string name="cd_qr_code">Kode QR undangan Willow</string>
+    <string name="cd_offline_toggle">Simulasikan mode offline</string>
+    <string name="cd_ai_workspace">AI Workspace aktif</string>
+    <string name="cd_private_room">Private Room, AI mati</string>
+</resources>
