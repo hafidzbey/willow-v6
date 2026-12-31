@@ -66,7 +66,7 @@ export function AuthScreen({ onAuthenticate }: AuthScreenProps) {
           />
           <div className="flex flex-wrap gap-1.5 pt-0.5">
             {[
-              { label: 'Willow VPS', url: 'https://matrix.willowchat.biz.id' },
+              { label: 'Willow VPS', url: 'https://web.willowchat.biz.id' },
               { label: 'matrix.org', url: 'https://matrix.org' },
               { label: 'Local Synapse', url: 'http://localhost:8008' },
             ].map((preset) => (

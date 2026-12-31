@@ -4,7 +4,7 @@
  */
 
 export const MATRIX_HOMESERVER_URL =
-  import.meta.env.VITE_MATRIX_HOMESERVER_URL ?? 'https://matrix.org'
+  import.meta.env.VITE_MATRIX_HOMESERVER_URL ?? 'https://web.willowchat.biz.id'
 
 export const MATRIX_SPEC_VERSION = 'v1.20'
 
