@@ -1,0 +1,246 @@
+import { useState } from 'react'
+import {
+  ArrowLeft,
+  CheckCircle2,
+  CreditCard,
+  Laptop,
+  Palette,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react'
+
+export type AccountSubView =
+  | null
+  | 'billing'
+  | 'checkout'
+  | 'payment-status'
+  | 'privacy'
+  | 'devices'
+  | 'appearance'
+
+interface AccountSubScreensProps {
+  view: Exclude<AccountSubView, null>
+  me: string
+  onBack: () => void
+  onNavigate: (next: AccountSubView) => void
+}
+
+export function AccountSubScreens({
+  view,
+  me,
+  onBack,
+  onNavigate,
+}: AccountSubScreensProps) {
+  const [selectedPlan, setSelectedPlan] = useState<'pro' | 'team'>('pro')
+  const [paymentStatus, setPaymentStatus] = useState<'pending' | 'verified'>('pending')
+  const [privateDefault, setPrivateDefault] = useState(true)
+  const [twoStep, setTwoStep] = useState(false)
+
+  return (
+    <div className="flex flex-1 flex-col overflow-hidden bg-white">
+      <header className="flex items-center gap-2 border-b border-willow-border px-3 py-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-surface"
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </button>
+        <h2 className="text-[18px] font-bold text-willow-ink">
+          {view === 'billing' && 'Paket & Kuota'}
+          {view === 'checkout' && 'Checkout Paket'}
+          {view === 'payment-status' && 'Status Pembayaran'}
+          {view === 'privacy' && 'Privasi & Keamanan'}
+          {view === 'devices' && 'Perangkat & Sinkronisasi'}
+          {view === 'appearance' && 'Tampilan & Tema'}
+        </h2>
+      </header>
+
+      <div className="flex-1 overflow-y-auto p-4">
+        {view === 'billing' && (
+          <div className="space-y-3.5">
+            <div className="rounded-2xl border border-willow-primary/30 bg-willow-light/60 p-4">
+              <p className="text-[12px] font-semibold text-willow-dark">Paket Aktif</p>
+              <p className="mt-0.5 text-[22px] font-extrabold text-willow-ink">
+                {paymentStatus === 'verified'
+                  ? selectedPlan === 'pro'
+                    ? 'Pro · Rp49.000/bulan'
+                    : 'Team · Rp199.000/bulan'
+                  : 'Gratis · Rp0'}
+              </p>
+              <p className="mt-1 text-[12.5px] text-willow-muted">
+                {paymentStatus === 'verified'
+                  ? selectedPlan === 'pro'
+                    ? '360 menit (6 jam) Notulen AI pribadi/bulan'
+                    : '5 anggota inti & 1.800 menit (30 jam) Notulen AI bersama'
+                  : '30 menit Notulen AI sekali coba · Chat & tugas manual gratis'}
+              </p>
+            </div>
+
+            <div className="grid gap-2.5">
+              <div className="rounded-2xl border border-willow-border bg-white p-3.5">
+                <div className="flex items-center justify-between">
+                  <b className="text-[15px]">Pro</b>
+                  <span className="font-bold text-willow-dark">Rp49.000/bln</span>
+                </div>
+                <p className="mt-1 text-[12.5px] text-willow-muted">
+                  360 menit (6 jam) Notulen AI pribadi/bulan, Action Plan & Mind Map.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedPlan('pro')
+                    onNavigate('checkout')
+                  }}
+                  className="mt-3 w-full cursor-pointer rounded-full bg-willow-primary py-2.5 text-[13px] font-semibold text-white"
+                >
+                  Pilih Pro
+                </button>
+              </div>
+
+              <div className="rounded-2xl border border-willow-border bg-white p-3.5">
+                <div className="flex items-center justify-between">
+                  <b className="text-[15px]">Team</b>
+                  <span className="font-bold text-willow-dark">Rp199.000/bln</span>
+                </div>
+                <p className="mt-1 text-[12.5px] text-willow-muted">
+                  5 anggota inti & 1.800 menit (30 jam) Notulen AI per workspace. Tamu tetap gratis.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedPlan('team')
+                    onNavigate('checkout')
+                  }}
+                  className="mt-3 w-full cursor-pointer rounded-full border border-willow-border bg-white py-2.5 text-[13px] font-semibold text-willow-dark"
+                >
+                  Pilih Team
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('payment-status')}
+              className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-willow-surface py-3 text-[13px] font-semibold text-willow-ink"
+            >
+              <RefreshCw className="h-4 w-4 text-willow-primary" />
+              <span>Pulihkan Pembelian & Riwayat</span>
+            </button>
+          </div>
+        )}
+
+        {view === 'checkout' && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-willow-border bg-willow-surface p-4">
+              <div className="flex items-center gap-2 text-willow-dark">
+                <CreditCard className="h-5 w-5" />
+                <b className="text-[15px]">
+                  Ringkasan Checkout ({selectedPlan === 'pro' ? 'Pro' : 'Team'})
+                </b>
+              </div>
+              <p className="mt-2 text-[24px] font-extrabold text-willow-ink">
+                {selectedPlan === 'pro' ? 'Rp49.000' : 'Rp199.000'}
+                <span className="text-[13px] font-normal text-willow-muted"> / bulan</span>
+              </p>
+              <p className="mt-1 text-[12px] text-willow-muted">
+                Tidak ada auto-charge bila kuota habis. Dapat dibatalkan kapan saja hingga akhir periode.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentStatus('pending')
+                onNavigate('payment-status')
+              }}
+              className="w-full cursor-pointer rounded-full bg-willow-dark py-3.5 text-[14.5px] font-semibold text-white"
+            >
+              Konfirmasi Pembayaran
+            </button>
+          </div>
+        )}
+
+        {view === 'payment-status' && (
+          <div className="space-y-4 text-center">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-willow-light text-willow-dark">
+              <CheckCircle2 className="h-8 w-8" />
+            </div>
+            <h3 className="text-[20px] font-bold text-willow-ink">
+              Status: {paymentStatus === 'verified' ? 'Terverifikasi' : 'Menunggu Verifikasi Server'}
+            </h3>
+            <p className="text-[13px] text-willow-muted">
+              Paket hanya aktif setelah server memverifikasi callback pembayaran.
+            </p>
+            <button
+              type="button"
+              onClick={() => setPaymentStatus('verified')}
+              className="w-full cursor-pointer rounded-full bg-willow-primary py-3 text-[14px] font-semibold text-white"
+            >
+              Periksa Status Pembayaran
+            </button>
+          </div>
+        )}
+
+        {view === 'privacy' && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between rounded-2xl border border-willow-border p-3.5">
+              <div>
+                <p className="text-[14px] font-semibold text-willow-ink">PRIVATE_ROOM Default</p>
+                <p className="text-[12px] text-willow-muted">AI tidak membaca chat pribadi tanpa izin</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={privateDefault}
+                onChange={(e) => setPrivateDefault(e.target.checked)}
+                className="h-5 w-5 accent-[#00C853]"
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-willow-border p-3.5">
+              <div>
+                <p className="text-[14px] font-semibold text-willow-ink">Verifikasi 2 Langkah (2FA)</p>
+                <p className="text-[12px] text-willow-muted">Lindungi akun @{me} dengan PIN</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={twoStep}
+                onChange={(e) => setTwoStep(e.target.checked)}
+                className="h-5 w-5 accent-[#00C853]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2.5 rounded-2xl bg-willow-light/60 p-3.5 text-[12.5px] text-willow-dark">
+              <ShieldCheck className="h-5 w-5 shrink-0" />
+              <span>Enkripsi Matrix v1.20 aktif untuk sesi perangkat Anda.</span>
+            </div>
+          </div>
+        )}
+
+        {view === 'devices' && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-willow-border p-3.5">
+              <Laptop className="h-6 w-6 text-willow-primary" />
+              <div>
+                <p className="text-[14px] font-semibold text-willow-ink">Willow v6 Web (Aktif)</p>
+                <p className="text-[12px] text-willow-muted">Matrix Client-Server v1.20 · Sinkron</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {view === 'appearance' && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-3 rounded-2xl border border-willow-border p-3.5">
+              <Palette className="h-6 w-6 text-willow-primary" />
+              <div>
+                <p className="text-[14px] font-semibold text-willow-ink">Willow Brand Green</p>
+                <p className="text-[12px] text-willow-muted">Primary #00C853 · Dark #0B7A3E · Inter</p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

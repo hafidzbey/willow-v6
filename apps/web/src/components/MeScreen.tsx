@@ -6,35 +6,54 @@ import {
   Laptop,
   Layers,
   LogOut,
+  Palette,
   QrCode,
-  Settings,
   Shield,
   Sparkles,
   User,
 } from 'lucide-react'
 import { getSavedHomeserver } from '../lib/matrixAdapter'
+import { AccountSubScreens, type AccountSubView } from './AccountSubScreens'
 
 interface MeScreenProps {
   me: string
+  initialSubView?: AccountSubView
   onOpenWork: () => void
   onOpenAi: () => void
   onLogout: () => void
 }
 
-export function MeScreen({ me, onOpenWork, onOpenAi, onLogout }: MeScreenProps) {
-  const [showBilling, setShowBilling] = useState(false)
+export function MeScreen({
+  me,
+  initialSubView = null,
+  onOpenWork,
+  onOpenAi,
+  onLogout,
+}: MeScreenProps) {
+  const [subView, setSubView] = useState<AccountSubView>(initialSubView)
   const initial = me.replace(/^@/, '').slice(0, 2).toUpperCase() || 'W'
   const hs = getSavedHomeserver().replace(/^https?:\/\//, '')
 
+  if (subView) {
+    return (
+      <AccountSubScreens
+        view={subView}
+        me={me}
+        onBack={() => setSubView(null)}
+        onNavigate={(next) => setSubView(next)}
+      />
+    )
+  }
+
   const rows = [
-    { icon: CreditCard, label: 'Paket & Kuota', sub: 'Gratis · 30 menit Notulen AI', onClick: () => setShowBilling((v) => !v) },
+    { icon: CreditCard, label: 'Paket & Kuota', sub: 'Gratis · 30 menit Notulen AI', onClick: () => setSubView('billing') },
     { icon: User, label: 'Akun Saya', sub: `@${me}:${hs}` },
-    { icon: Shield, label: 'Privasi & Keamanan', sub: 'PRIVATE_ROOM & E2EE' },
+    { icon: Shield, label: 'Privasi & Keamanan', sub: 'PRIVATE_ROOM & E2EE', onClick: () => setSubView('privacy') },
     { icon: Bell, label: 'Notifikasi', sub: 'Aktif' },
-    { icon: Laptop, label: 'Perangkat & Sinkronisasi', sub: 'Matrix v1.20' },
+    { icon: Laptop, label: 'Perangkat & Sinkronisasi', sub: 'Matrix v1.20', onClick: () => setSubView('devices') },
     { icon: Layers, label: 'Workspace', onClick: onOpenWork },
     { icon: Sparkles, label: 'AI Workbuddy', onClick: onOpenAi },
-    { icon: Settings, label: 'Pengaturan', sub: 'Tema & Bahasa' },
+    { icon: Palette, label: 'Tampilan & Tema', sub: 'Willow Brand Green', onClick: () => setSubView('appearance') },
   ]
 
   return (
@@ -61,26 +80,6 @@ export function MeScreen({ me, onOpenWork, onOpenAi, onLogout }: MeScreenProps) 
           </div>
           <QrCode className="h-6 w-6 text-willow-muted" />
         </div>
-
-        {/* Paket & Kuota (Membership Beta V4) */}
-        {showBilling && (
-          <div className="mb-4 space-y-2 rounded-2xl border border-willow-primary/30 bg-willow-light/60 p-3.5">
-            <p className="text-[13px] font-bold text-willow-dark">
-              Paket & Kuota (Membership Beta V4)
-            </p>
-            <div className="grid gap-2 text-[12px]">
-              <div className="rounded-xl bg-white p-2.5 border border-willow-border">
-                <b>Gratis · Rp0</b> — Chat pribadi/grup, tugas manual, 30 menit Notulen AI sekali coba.
-              </div>
-              <div className="rounded-xl bg-white p-2.5 border border-willow-border">
-                <b>Pro · Rp49.000/bulan</b> — 360 menit (6 jam) Notulen AI pribadi/bulan + Action Plan & Mind Map.
-              </div>
-              <div className="rounded-xl bg-white p-2.5 border border-willow-border">
-                <b>Team · Rp199.000/bulan/workspace</b> — 5 anggota inti & 1.800 menit (30 jam) Notulen AI bersama.
-              </div>
-            </div>
-          </div>
-        )}
 
         <div className="divide-y divide-willow-border rounded-2xl border border-willow-border bg-white">
           {rows.map((r) => {

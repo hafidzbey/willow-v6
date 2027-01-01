@@ -428,6 +428,8 @@ export default function App() {
               setModal({ type: 'newTask', roomId: rooms[0]?.id || 'private' })
             }
             onOpenDaily={() => setModal({ type: 'daily' })}
+            onOpenAi={() => setScreen('ai')}
+            onOpenBilling={() => setScreen('me')}
           />
         )}
 

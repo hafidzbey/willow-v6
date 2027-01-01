@@ -1,6 +1,19 @@
 import { useState } from 'react'
-import { CheckCircle2, Circle, Clock, Eye, Plus, Search } from 'lucide-react'
+import {
+  Calendar,
+  CheckCircle2,
+  Circle,
+  Clock,
+  Eye,
+  FolderOpen,
+  Mic,
+  Plus,
+  Search,
+  Sparkles,
+  Users,
+} from 'lucide-react'
 import type { ChatRoom, TaskStage } from '../types'
+import { WorkspaceSubScreens, type WorkspaceSubView } from './WorkspaceSubScreens'
 
 interface WorkScreenProps {
   me: string
@@ -8,6 +21,8 @@ interface WorkScreenProps {
   onOpenRoom: (roomId: string) => void
   onAddTask: () => void
   onOpenDaily: () => void
+  onOpenAi: () => void
+  onOpenBilling: () => void
 }
 
 const STAGES: Array<{
@@ -28,10 +43,24 @@ export function WorkScreen({
   onOpenRoom,
   onAddTask,
   onOpenDaily,
+  onOpenAi,
+  onOpenBilling,
 }: WorkScreenProps) {
+  const [subView, setSubView] = useState<WorkspaceSubView>(null)
   const [tab, setTab] = useState<'My Work' | 'Team' | 'Projects'>('My Work')
   const [query, setQuery] = useState('')
   const [showSearch, setShowSearch] = useState(false)
+
+  if (subView) {
+    return (
+      <WorkspaceSubScreens
+        view={subView}
+        onBack={() => setSubView(null)}
+        onNavigate={(next) => setSubView(next)}
+        onOpenBilling={onOpenBilling}
+      />
+    )
+  }
 
   const allTasks = rooms.flatMap((room) =>
     room.messages
@@ -45,11 +74,19 @@ export function WorkScreen({
     return msg.text.toLowerCase().includes(query.trim().toLowerCase())
   })
 
+  const modules = [
+    { icon: Mic, label: 'Rekam Notulen', onClick: () => setSubView('record') },
+    { icon: Calendar, label: 'Kalender', onClick: () => setSubView('calendar') },
+    { icon: FolderOpen, label: 'Drive & Office', onClick: () => setSubView('drive') },
+    { icon: Users, label: 'Team (5/5)', onClick: () => setSubView('team') },
+    { icon: Sparkles, label: 'AI Workbuddy', onClick: onOpenAi },
+  ]
+
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-white">
       <header className="flex items-center justify-between px-4 pb-2 pt-3">
         <h1 className="text-[24px] font-extrabold tracking-[-0.03em] text-willow-ink">
-          Work
+          Workspace
         </h1>
         <div className="flex items-center gap-2">
           <button
@@ -80,6 +117,24 @@ export function WorkScreen({
           />
         </div>
       )}
+
+      {/* Quick Workspace Modules */}
+      <div className="flex gap-2 overflow-x-auto px-4 py-1.5">
+        {modules.map((m) => {
+          const Icon = m.icon
+          return (
+            <button
+              key={m.label}
+              type="button"
+              onClick={m.onClick}
+              className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-2xl border border-willow-border bg-willow-surface px-3 py-2 text-[12px] font-semibold text-willow-ink hover:border-willow-primary/40 hover:bg-willow-light/50"
+            >
+              <Icon className="h-3.5 w-3.5 text-willow-primary" />
+              <span>{m.label}</span>
+            </button>
+          )
+        })}
+      </div>
 
       <div className="flex items-center justify-between px-4 py-2">
         <div className="flex gap-2">
