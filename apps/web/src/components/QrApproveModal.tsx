@@ -48,9 +48,13 @@ export function QrApproveModal({
         setChallenge(data)
         setRemainingSec(Math.max(0, Math.ceil((data.expiresAt - Date.now()) / 1000)))
       })
-      .catch((err: any) => {
+      .catch((err: unknown) => {
         if (!active) return
-        setError(err?.message || 'Gagal memeriksa kode QR Willow.')
+        setError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Gagal memeriksa kode QR Willow.'
+        )
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -94,8 +98,12 @@ export function QrApproveModal({
       }
       setApproved(true)
       onApproved?.()
-    } catch (err: any) {
-      setError(err?.message || 'Gagal membuat token login perangkat baru.')
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal membuat token login perangkat baru.'
+      )
     } finally {
       setSubmitting(false)
     }
@@ -223,7 +231,7 @@ export function QrApproveModal({
                 type="checkbox"
                 checked={confirmed}
                 onChange={(e) => setConfirmed(e.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-[#0B7A3E]"
+                className="mt-0.5 h-4 w-4 shrink-0 accent-willow-dark"
               />
               <span>
                 Saya yakin perangkat di atas adalah milik saya dan saya sendiri yang

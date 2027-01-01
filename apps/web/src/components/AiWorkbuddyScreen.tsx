@@ -123,7 +123,7 @@ export function AiWorkbuddyScreen({ rooms, onOpenRoom }: AiWorkbuddyScreenProps)
               setIncludePrivateLocal(e.target.checked)
               setLimit(PAGE_SIZE)
             }}
-            className="h-4 w-4 shrink-0 accent-[#00C853]"
+            className="h-4 w-4 shrink-0 accent-willow-primary"
           />
         </label>
 
