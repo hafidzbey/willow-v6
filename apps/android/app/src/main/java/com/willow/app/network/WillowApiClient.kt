@@ -1,23 +1,35 @@
 package com.willow.app.network
 
 import com.willow.app.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Typed HTTP client for the Willow NestJS REST API (`/v1`).
@@ -60,7 +72,7 @@ class WillowApiClient(
         return OtpRequestResponse(
             otpToken = json.getString("otpToken"),
             expiresAt = json.getString("expiresAt"),
-            devCode = json.optNullableString("devCode"),
+            devCode = if (BuildConfig.DEBUG) json.optNullableString("devCode") else null,
         )
     }
 
@@ -101,20 +113,43 @@ class WillowApiClient(
         performRefreshUnlocked()
     }
 
-    suspend fun logout() {
-        val refreshToken = tokenStore.getRefreshToken()
+    suspend fun logout() = refreshMutex.withLock {
         try {
-            if (!refreshToken.isNullOrBlank()) {
-                val body = JSONObject().apply {
-                    put("refreshToken", refreshToken)
+            val initialRefreshToken = tokenStore.getRefreshToken()
+            if (!initialRefreshToken.isNullOrBlank()) {
+                val logoutCall: suspend (String) -> Unit = { rt ->
+                    executeUnit(
+                        method = "POST",
+                        url = endpoint("auth", "logout"),
+                        body = JSONObject().apply { put("refreshToken", rt) },
+                        authenticated = true,
+                        allowRefreshRetry = false,
+                    )
                 }
-                executeUnit(
-                    method = "POST",
-                    url = endpoint("auth", "logout"),
-                    body = body,
-                    authenticated = true,
-                    allowRefreshRetry = false,
-                )
+                try {
+                    logoutCall(initialRefreshToken)
+                } catch (e: WillowApiException) {
+                    if (e.statusCode == 401) {
+                        val refreshed = try {
+                            performRefreshUnlocked(notifyOnAuthFailure = false)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: WillowApiException) {
+                            null
+                        }
+                        if (refreshed != null) {
+                            try {
+                                logoutCall(refreshed.refreshToken)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: WillowApiException) {
+                                // Best-effort revocation; local tokens are cleared in finally.
+                            }
+                        }
+                    } else {
+                        throw e
+                    }
+                }
             }
         } finally {
             tokenStore.clearTokens()
@@ -390,6 +425,63 @@ class WillowApiClient(
             )
         }
 
+    /** Streams a remote media file directly to [output] without buffering the full payload in RAM. */
+    suspend fun downloadMediaTo(fileId: String, output: OutputStream): MediaStreamResultDto =
+        executeRaw(
+            method = "GET",
+            url = endpoint("media", "files", fileId),
+            body = null,
+            authenticated = true,
+            acceptHeader = "*/*",
+        ) { response ->
+            val bytesWritten = response.body?.byteStream()?.use { input ->
+                input.copyTo(output)
+            } ?: 0L
+            MediaStreamResultDto(
+                bytesWritten = bytesWritten,
+                contentType = response.header("Content-Type"),
+                contentDisposition = response.header("Content-Disposition"),
+            )
+        }
+
+    /** Streams [file] via multipart/form-data to avoid Base64 heap inflation on large uploads. */
+    suspend fun uploadMediaMultipart(
+        filename: String,
+        mimeType: String,
+        file: File,
+        conversationId: String? = null,
+    ): MediaUploadResultDto {
+        val mediaType = runCatching { mimeType.toMediaType() }.getOrNull()
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("filename", filename)
+            .addFormDataPart("mimeType", mimeType)
+            .apply {
+                if (!conversationId.isNullOrBlank()) {
+                    addFormDataPart("conversationId", conversationId)
+                }
+            }
+            .addFormDataPart("file", filename, file.asRequestBody(mediaType))
+            .build()
+        val json = executeRaw(
+            method = "POST",
+            url = endpoint("media", "upload"),
+            body = multipart,
+            authenticated = true,
+        ) { response ->
+            val raw = response.body?.string().orEmpty()
+            if (raw.isBlank()) JSONObject() else JSONObject(raw)
+        }
+        return MediaUploadResultDto(
+            id = json.getString("id"),
+            url = json.getString("url"),
+            filename = json.getString("filename"),
+            mimeType = json.getString("mimeType"),
+            sizeBytes = json.getInt("sizeBytes"),
+            sha256 = json.getString("sha256"),
+        )
+    }
+
     // --- Notifications ---
 
     suspend fun listNotifications(): List<RemoteNotificationDto> {
@@ -539,17 +631,13 @@ class WillowApiClient(
             acceptHeader = acceptHeader,
         )
 
-        val firstOutcome = withContext(ioDispatcher) {
-            httpClient.newCall(firstRequest).execute().use { response ->
-                if (response.isSuccessful) {
-                    RequestOutcome.Success(parser(response))
-                } else if (response.code == 401 && authenticated && allowRefreshRetry) {
-                    RequestOutcome.Unauthorized(parseError(response, firstCorrelationId))
-                } else {
-                    RequestOutcome.Failure(parseError(response, firstCorrelationId))
-                }
-            }
-        }
+        val firstOutcome = executeCallForOutcome(
+            request = firstRequest,
+            correlationId = firstCorrelationId,
+            authenticated = authenticated,
+            allowRefreshRetry = allowRefreshRetry,
+            parser = parser,
+        )
 
         return when (firstOutcome) {
             is RequestOutcome.Success -> firstOutcome.value
@@ -565,23 +653,95 @@ class WillowApiClient(
                     correlationId = retryCorrelationId,
                     acceptHeader = acceptHeader,
                 )
-                withContext(ioDispatcher) {
-                    httpClient.newCall(retryRequest).execute().use { retryResponse ->
-                        if (retryResponse.isSuccessful) {
-                            parser(retryResponse)
-                        } else {
-                            throw parseError(retryResponse, retryCorrelationId)
-                        }
-                    }
+                val retryOutcome = executeCallForOutcome(
+                    request = retryRequest,
+                    correlationId = retryCorrelationId,
+                    authenticated = authenticated,
+                    allowRefreshRetry = false,
+                    parser = parser,
+                )
+                when (retryOutcome) {
+                    is RequestOutcome.Success -> retryOutcome.value
+                    is RequestOutcome.Unauthorized -> throw retryOutcome.error
+                    is RequestOutcome.Failure -> throw retryOutcome.error
                 }
             }
         }
     }
 
+    private suspend fun <T> executeCallForOutcome(
+        request: Request,
+        correlationId: String,
+        authenticated: Boolean,
+        allowRefreshRetry: Boolean,
+        parser: (Response) -> T,
+    ): RequestOutcome<T> {
+        var lastStatus = 0
+        var lastCorrelationId = correlationId
+        return try {
+            val response = httpClient.newCall(request).awaitResponse()
+            withContext(ioDispatcher) {
+                response.use { res ->
+                    lastStatus = res.code
+                    lastCorrelationId = res.header(HEADER_CORRELATION_ID) ?: correlationId
+                    if (res.isSuccessful) {
+                        RequestOutcome.Success(parser(res))
+                    } else if (res.code == 401 && authenticated && allowRefreshRetry) {
+                        RequestOutcome.Unauthorized(parseError(res, correlationId))
+                    } else {
+                        RequestOutcome.Failure(parseError(res, correlationId))
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: WillowApiException) {
+            throw e
+        } catch (e: JSONException) {
+            throw WillowApiException(
+                statusCode = lastStatus,
+                errorCode = "INVALID_RESPONSE",
+                message = "Invalid JSON response from server.",
+                correlationId = lastCorrelationId,
+            )
+        } catch (e: IOException) {
+            throw WillowApiException(
+                statusCode = 0,
+                errorCode = "NETWORK_ERROR",
+                message = e.message?.takeIf { it.isNotBlank() } ?: "Network request failed.",
+                correlationId = lastCorrelationId,
+            )
+        }
+    }
+
+    private suspend fun Call.awaitResponse(): Response =
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation {
+                cancel()
+            }
+            enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (continuation.isActive) {
+                        continuation.resume(response)
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+        }
+
     /**
      * Ensures at most one `/auth/refresh` call is in flight at any time.
-     * If another coroutine already rotated the token while we were waiting on [refreshMutex],
-     * reuse that fresh access token instead of reusing the already-consumed refresh token.
+     * - If another coroutine already rotated the token while we waited on [refreshMutex],
+     *   reuse that fresh access token instead of reusing the already-consumed refresh token.
+     * - If another coroutine already cleared the session after a rejected refresh, fail fast
+     *   with `SESSION_EXPIRED` without firing [onSessionExpired] repeatedly.
      */
     private suspend fun rotateTokensSingleFlight(failedAccessToken: String?): String =
         refreshMutex.withLock {
@@ -589,15 +749,26 @@ class WillowApiClient(
             if (!currentAccessToken.isNullOrBlank() && currentAccessToken != failedAccessToken) {
                 return@withLock currentAccessToken
             }
+            if (currentAccessToken.isNullOrBlank() && !failedAccessToken.isNullOrBlank()) {
+                throw WillowApiException(
+                    statusCode = 401,
+                    errorCode = "SESSION_EXPIRED",
+                    message = "Session already expired.",
+                )
+            }
             val rotated = performRefreshUnlocked()
             rotated.accessToken
         }
 
-    private suspend fun performRefreshUnlocked(): AuthTokens {
+    private suspend fun performRefreshUnlocked(
+        notifyOnAuthFailure: Boolean = true,
+    ): AuthTokens {
         val currentRefreshToken = tokenStore.getRefreshToken()
         if (currentRefreshToken.isNullOrBlank()) {
             tokenStore.clearTokens()
-            onSessionExpired?.invoke()
+            if (notifyOnAuthFailure) {
+                onSessionExpired?.invoke()
+            }
             throw WillowApiException(
                 statusCode = 401,
                 errorCode = "NO_REFRESH_TOKEN",
@@ -618,18 +789,50 @@ class WillowApiClient(
             acceptHeader = "application/json",
         )
 
-        return withContext(ioDispatcher) {
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    tokenStore.clearTokens()
-                    onSessionExpired?.invoke()
-                    throw parseError(response, correlationId)
+        var lastStatus = 0
+        var lastCorrelationId = correlationId
+        return try {
+            val response = httpClient.newCall(request).awaitResponse()
+            withContext(ioDispatcher) {
+                response.use { res ->
+                    lastStatus = res.code
+                    lastCorrelationId = res.header(HEADER_CORRELATION_ID) ?: correlationId
+                    if (!res.isSuccessful) {
+                        val error = parseError(res, correlationId)
+                        // Clear tokens ONLY when the server explicitly rejects the refresh credential.
+                        // Transient 5xx/429 outages must not force users through OTP again.
+                        if (res.code == 401 || res.code == 403) {
+                            tokenStore.clearTokens()
+                            if (notifyOnAuthFailure) {
+                                onSessionExpired?.invoke()
+                            }
+                        }
+                        throw error
+                    }
+                    val raw = res.body?.string().orEmpty()
+                    val tokens = parseAuthTokens(JSONObject(raw))
+                    tokenStore.saveTokens(tokens)
+                    tokens
                 }
-                val raw = response.body?.string().orEmpty()
-                val tokens = parseAuthTokens(JSONObject(raw))
-                tokenStore.saveTokens(tokens)
-                tokens
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: WillowApiException) {
+            throw e
+        } catch (e: JSONException) {
+            throw WillowApiException(
+                statusCode = lastStatus,
+                errorCode = "INVALID_RESPONSE",
+                message = "Invalid JSON response from server.",
+                correlationId = lastCorrelationId,
+            )
+        } catch (e: IOException) {
+            throw WillowApiException(
+                statusCode = 0,
+                errorCode = "NETWORK_ERROR",
+                message = e.message?.takeIf { it.isNotBlank() } ?: "Network request failed.",
+                correlationId = lastCorrelationId,
+            )
         }
     }
 
@@ -662,12 +865,16 @@ class WillowApiClient(
     private fun parseError(response: Response, fallbackCorrelationId: String): WillowApiException {
         val rawBody = runCatching { response.body?.string() }.getOrNull().orEmpty()
         val headerCorrelationId = response.header(HEADER_CORRELATION_ID) ?: fallbackCorrelationId
+        val contentType = response.header("Content-Type").orEmpty()
         val parsed = runCatching { JSONObject(rawBody) }.getOrNull()
         val errorObj = parsed?.optJSONObject("error") ?: parsed
         val code = errorObj?.optNullableString("code")
+        val isHtml = contentType.contains("text/html", ignoreCase = true) ||
+            rawBody.trimStart().startsWith("<")
+        val fallbackHttpMessage = "HTTP ${response.code} ${response.message}".trim()
         val message = errorObj?.optNullableString("message")
-            ?: rawBody.takeIf { it.isNotBlank() }
-            ?: "HTTP ${response.code} ${response.message}"
+            ?: rawBody.takeIf { it.isNotBlank() && !isHtml && it.length <= MAX_RAW_ERROR_LENGTH }
+            ?: fallbackHttpMessage
         return WillowApiException(
             statusCode = response.code,
             errorCode = code,
@@ -799,6 +1006,7 @@ class WillowApiClient(
 
     companion object {
         const val HEADER_CORRELATION_ID = "X-Correlation-Id"
+        private const val MAX_RAW_ERROR_LENGTH = 240
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()

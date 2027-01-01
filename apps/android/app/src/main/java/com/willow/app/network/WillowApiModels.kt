@@ -34,7 +34,10 @@ data class AuthTokens(
     val refreshToken: String,
     val accessTokenExpiresAt: String,
     val refreshTokenExpiresAt: String,
-)
+) {
+    override fun toString(): String =
+        "AuthTokens(accessToken=***, refreshToken=***, accessTokenExpiresAt=$accessTokenExpiresAt, refreshTokenExpiresAt=$refreshTokenExpiresAt)"
+}
 
 data class PublicUserDto(
     val id: String,
@@ -250,6 +253,12 @@ data class MediaDownloadDto(
         return result
     }
 }
+
+data class MediaStreamResultDto(
+    val bytesWritten: Long,
+    val contentType: String?,
+    val contentDisposition: String?,
+)
 
 // --- Notifications DTOs ---
 

@@ -515,4 +515,241 @@ class WillowApiClientTest {
             testScope.cancel()
         }
     }
+
+    @Test
+    fun refreshServer500And502DoesNotClearTokensOrTriggerSessionExpired() = runBlocking {
+        val expiredCount = AtomicInteger(0)
+        val client = WillowApiClient(
+            baseUrl = server.url("/v1").toString(),
+            tokenStore = tokenStore,
+            httpClient = OkHttpClient.Builder().build(),
+            onSessionExpired = { expiredCount.incrementAndGet() },
+        )
+        tokenStore.saveTokens(
+            AuthTokens(
+                accessToken = "stale-access",
+                refreshToken = "still-valid-refresh",
+                accessTokenExpiresAt = "2026-12-26T10:00:00.000Z",
+                refreshTokenExpiresAt = "2027-01-25T10:00:00.000Z",
+            )
+        )
+
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":{"code":"INTERNAL","message":"DB down"}}"""))
+        try {
+            client.refreshTokens()
+            org.junit.Assert.fail("Expected WillowApiException for HTTP 500")
+        } catch (e: WillowApiException) {
+            assertEquals(500, e.statusCode)
+        }
+        assertEquals("stale-access", tokenStore.getAccessToken())
+        assertEquals("still-valid-refresh", tokenStore.getRefreshToken())
+        assertEquals(0, expiredCount.get())
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(502)
+                .addHeader("Content-Type", "text/html")
+                .setBody("<html><body>502 Bad Gateway</body></html>")
+        )
+        try {
+            client.refreshTokens()
+            org.junit.Assert.fail("Expected WillowApiException for HTTP 502")
+        } catch (e: WillowApiException) {
+            assertEquals(502, e.statusCode)
+            assertFalse(e.message.contains("<html>"))
+        }
+        assertEquals("stale-access", tokenStore.getAccessToken())
+        assertEquals("still-valid-refresh", tokenStore.getRefreshToken())
+        assertEquals(0, expiredCount.get())
+    }
+
+    @Test
+    fun parallel401RequestsWhenRefreshReturns401TriggerSessionExpiredExactlyOnce() = runBlocking {
+        val expiredCount = AtomicInteger(0)
+        val refreshCalls = AtomicInteger(0)
+        val client = WillowApiClient(
+            baseUrl = server.url("/v1").toString(),
+            tokenStore = tokenStore,
+            httpClient = OkHttpClient.Builder().build(),
+            onSessionExpired = { expiredCount.incrementAndGet() },
+        )
+        tokenStore.saveTokens(
+            AuthTokens(
+                accessToken = "expired-access",
+                refreshToken = "revoked-refresh",
+                accessTokenExpiresAt = "2026-12-26T10:00:00.000Z",
+                refreshTokenExpiresAt = "2027-01-25T10:00:00.000Z",
+            )
+        )
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/v1/users/me" -> MockResponse()
+                        .setResponseCode(401)
+                        .setBody("""{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""")
+
+                    "/v1/auth/refresh" -> {
+                        refreshCalls.incrementAndGet()
+                        Thread.sleep(60)
+                        MockResponse()
+                            .setResponseCode(401)
+                            .setBody("""{"error":{"code":"INVALID_REFRESH","message":"Revoked"}}""")
+                    }
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val outcomes = listOf(
+            async(Dispatchers.IO) { runCatching { client.getMe() } },
+            async(Dispatchers.IO) { runCatching { client.getMe() } },
+            async(Dispatchers.IO) { runCatching { client.getMe() } },
+        ).awaitAll()
+
+        assertTrue(outcomes.all { it.isFailure && it.exceptionOrNull() is WillowApiException })
+        assertEquals("Refresh should only execute once when rejected", 1, refreshCalls.get())
+        assertEquals("onSessionExpired must fire exactly once", 1, expiredCount.get())
+        assertNull(tokenStore.getAccessToken())
+        assertNull(tokenStore.getRefreshToken())
+    }
+
+    @Test
+    fun logoutSerializesWithRefreshAndRevokesTokenEvenWhenAccessTokenExpired() = runBlocking {
+        val expiredCount = AtomicInteger(0)
+        val logoutTokens = CopyOnWriteArrayList<String>()
+        val client = WillowApiClient(
+            baseUrl = server.url("/v1").toString(),
+            tokenStore = tokenStore,
+            httpClient = OkHttpClient.Builder().build(),
+            onSessionExpired = { expiredCount.incrementAndGet() },
+        )
+        tokenStore.saveTokens(
+            AuthTokens(
+                accessToken = "expired-access",
+                refreshToken = "refresh-v1",
+                accessTokenExpiresAt = "2026-12-26T10:00:00.000Z",
+                refreshTokenExpiresAt = "2027-01-25T10:00:00.000Z",
+            )
+        )
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/v1/auth/logout" -> {
+                        val auth = request.getHeader("Authorization")
+                        if (auth == "Bearer expired-access") {
+                            MockResponse().setResponseCode(401).setBody("""{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""")
+                        } else {
+                            val rt = JSONObject(request.body.readUtf8()).getString("refreshToken")
+                            logoutTokens.add(rt)
+                            MockResponse().setResponseCode(200).setBody("{}")
+                        }
+                    }
+
+                    "/v1/auth/refresh" -> MockResponse()
+                        .setResponseCode(200)
+                        .setBody(
+                            """
+                            {
+                              "accessToken": "fresh-access",
+                              "refreshToken": "refresh-v2",
+                              "accessTokenExpiresAt": "2026-12-26T12:00:00.000Z",
+                              "refreshTokenExpiresAt": "2027-01-25T12:00:00.000Z"
+                            }
+                            """.trimIndent()
+                        )
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        client.logout()
+        assertEquals(listOf("refresh-v2"), logoutTokens)
+        assertNull(tokenStore.getAccessToken())
+        assertNull(tokenStore.getRefreshToken())
+        assertEquals(0, expiredCount.get())
+    }
+
+    @Test
+    fun html502ErrorResponseDoesNotLeakRawHtmlIntoExceptionMessage() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(502)
+                .addHeader("Content-Type", "text/html; charset=utf-8")
+                .setBody("<!DOCTYPE html><html><head><title>502</title></head><body>Bad Gateway</body></html>")
+        )
+
+        try {
+            apiClient.requestOtp("+6281234567890")
+            org.junit.Assert.fail("Expected WillowApiException")
+        } catch (e: WillowApiException) {
+            assertEquals(502, e.statusCode)
+            assertFalse(e.message.contains("<html", ignoreCase = true))
+            assertTrue(e.message.contains("502"))
+        }
+    }
+
+    @Test
+    fun malformedJsonAndNetworkFailureWrapIntoWillowApiException() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("not-json{{{"))
+        try {
+            apiClient.requestOtp("+6281234567890")
+            org.junit.Assert.fail("Expected WillowApiException for malformed JSON")
+        } catch (e: WillowApiException) {
+            assertEquals(200, e.statusCode)
+            assertEquals("INVALID_RESPONSE", e.errorCode)
+        }
+
+        val deadPortServer = MockWebServer()
+        deadPortServer.start()
+        val deadUrl = deadPortServer.url("/v1").toString()
+        deadPortServer.shutdown()
+        val offlineClient = WillowApiClient(
+            baseUrl = deadUrl,
+            tokenStore = tokenStore,
+            httpClient = OkHttpClient.Builder().build(),
+        )
+        try {
+            offlineClient.requestOtp("+6281234567890")
+            org.junit.Assert.fail("Expected WillowApiException for network failure")
+        } catch (e: WillowApiException) {
+            assertEquals(0, e.statusCode)
+            assertEquals("NETWORK_ERROR", e.errorCode)
+        }
+    }
+
+    @Test
+    fun downloadMediaToStreamsBytesToOutputStreamAndAuthTokensRedactsToString() = runBlocking {
+        val tokens = AuthTokens(
+            accessToken = "super-secret-access",
+            refreshToken = "super-secret-refresh",
+            accessTokenExpiresAt = "2026-12-26T12:00:00.000Z",
+            refreshTokenExpiresAt = "2027-01-25T12:00:00.000Z",
+        )
+        val rendered = tokens.toString()
+        assertFalse(rendered.contains("super-secret-access"))
+        assertFalse(rendered.contains("super-secret-refresh"))
+        assertTrue(rendered.contains("accessToken=***"))
+        assertTrue(rendered.contains("refreshToken=***"))
+
+        tokenStore.saveTokens(tokens)
+        val payloadBytes = "willow-streaming-media-payload".toByteArray(Charsets.UTF_8)
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "application/octet-stream")
+                .addHeader("Content-Disposition", "attachment; filename=\"test.bin\"")
+                .setBody(String(payloadBytes, Charsets.UTF_8))
+        )
+
+        val out = java.io.ByteArrayOutputStream()
+        val result = apiClient.downloadMediaTo("file-123", out)
+        assertEquals(payloadBytes.size.toLong(), result.bytesWritten)
+        assertEquals("application/octet-stream", result.contentType)
+        assertEquals("attachment; filename=\"test.bin\"", result.contentDisposition)
+        assertEquals("willow-streaming-media-payload", out.toString("UTF-8"))
+    }
 }
