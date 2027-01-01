@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Briefcase, MessageCircle, Phone, User } from 'lucide-react'
+import { Briefcase, Compass, MessageCircle, Phone, User } from 'lucide-react'
 import { AuthScreen } from './components/AuthScreen'
 import { ChatsScreen } from './components/ChatsScreen'
 import { ChatDetailScreen } from './components/ChatDetailScreen'
+import { ExploreScreen } from './components/ExploreScreen'
 import { WorkScreen } from './components/WorkScreen'
 import { AiWorkbuddyScreen } from './components/AiWorkbuddyScreen'
 import { CallsScreen } from './components/CallsScreen'
 import { MeScreen } from './components/MeScreen'
-import { BottomNav } from './components/BottomNav'
+import { BottomNav, type MainTab } from './components/BottomNav'
 import { BoardScreen } from './components/BoardScreen'
 import { AssistantScreen } from './components/AssistantScreen'
 import { StreamCallOverlay } from './components/StreamCallOverlay'
@@ -46,7 +47,7 @@ function sortRooms(list: ChatRoom[]): ChatRoom[] {
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('loading')
-  const [sidebarTab, setSidebarTab] = useState<'chats' | 'calls' | 'work' | 'me'>('chats')
+  const [sidebarTab, setSidebarTab] = useState<MainTab>('chats')
   const [me, setMe] = useState<string | null>(null)
   const [rooms, setRooms] = useState<ChatRoom[]>([])
   const [roomId, setRoomId] = useState<string | null>(null)
@@ -161,6 +162,7 @@ export default function App() {
       setRoomId(id)
       roomIdRef.current = id
       setActiveCall(null)
+      setSidebarTab('chats')
       setScreen('chat')
       try {
         const opened = await apiCall<ChatRoom>('open', { id }, meRef.current)
@@ -418,22 +420,30 @@ export default function App() {
     )
   }
 
-  const navigateTab = (next: 'chats' | 'calls' | 'work' | 'me') => {
+  const navigateTab = (next: MainTab) => {
     setSidebarTab(next)
+    setActiveCall(null)
     setScreen(next)
+    if (next !== 'chats') {
+      setActiveRoom(null)
+      setRoomId(null)
+    }
   }
 
   const navItems: Array<{
-    id: 'chats' | 'calls' | 'work' | 'me'
+    id: MainTab
     label: string
     icon: typeof MessageCircle
     badge?: number
   }> = [
-    { id: 'chats', label: 'Chat', icon: MessageCircle, badge: unreadTotal },
+    { id: 'chats', label: 'Obrolan', icon: MessageCircle, badge: unreadTotal },
+    { id: 'explore', label: 'Jelajah', icon: Compass },
     { id: 'calls', label: 'Panggilan', icon: Phone },
-    { id: 'work', label: 'Workspace', icon: Briefcase },
-    { id: 'me', label: 'Profil', icon: User },
+    { id: 'work', label: 'Ruang', icon: Briefcase },
+    { id: 'me', label: 'Saya', icon: User },
   ]
+
+  const isWideTab = sidebarTab === 'explore' || sidebarTab === 'work' || sidebarTab === 'me'
 
   const sidebarContent = (
     <>
@@ -448,6 +458,9 @@ export default function App() {
           onNewChat={() => setModal({ type: 'newChat' })}
           onOpenAi={() => setScreen('ai')}
         />
+      )}
+      {sidebarTab === 'explore' && (
+        <ExploreScreen me={me} onToast={toast} />
       )}
       {sidebarTab === 'calls' && (
         <CallsScreen
@@ -471,10 +484,7 @@ export default function App() {
           }
           onOpenDaily={() => setModal({ type: 'daily' })}
           onOpenAi={() => setScreen('ai')}
-          onOpenBilling={() => {
-            setSidebarTab('me')
-            setScreen('me')
-          }}
+          onOpenBilling={() => navigateTab('me')}
         />
       )}
       {sidebarTab === 'me' && (
@@ -495,17 +505,19 @@ export default function App() {
     screen === 'ai' ||
     Boolean(activeCall)
 
+  const showSplitPane = !isWideTab || showMobileDetail
+
   return (
     <div className="relative flex h-dvh w-full overflow-hidden bg-white">
-      {/* Desktop Left Navigation Rail (element-web style) */}
-      <aside className="hidden w-[68px] shrink-0 flex-col items-center justify-between border-r border-willow-border bg-willow-surface py-4 md:flex">
+      {/* Desktop Left Navigation Rail */}
+      <aside className="hidden w-[72px] shrink-0 flex-col items-center justify-between border-r border-willow-border bg-willow-surface py-4 md:flex">
         <div className="flex flex-col items-center gap-5">
           <img
             src="/logo.svg"
             alt="willow"
             className="h-10 w-10 rounded-xl shadow-[0_4px_12px_rgba(0,200,83,0.22)]"
           />
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1.5">
             {navItems.map((item) => {
               const Icon = item.icon
               const active = sidebarTab === item.id
@@ -515,15 +527,16 @@ export default function App() {
                   type="button"
                   title={item.label}
                   onClick={() => navigateTab(item.id)}
-                  className={`relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-2xl transition ${
+                  className={`relative flex w-14 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-2xl py-2 transition ${
                     active
                       ? 'bg-willow-primary text-white shadow-[0_4px_12px_rgba(0,200,83,0.28)]'
                       : 'text-willow-muted hover:bg-white hover:text-willow-ink'
                   }`}
                 >
-                  <Icon className="h-5 w-5" />
+                  <Icon className="h-[19px] w-[19px]" />
+                  <span className="text-[9.5px] font-semibold leading-none">{item.label}</span>
                   {item.badge && item.badge > 0 ? (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-willow-dark px-1 text-[10px] font-bold text-white">
+                    <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-willow-dark px-1 text-[9.5px] font-bold text-white">
                       {item.badge > 99 ? '99+' : item.badge}
                     </span>
                   ) : null}
@@ -543,13 +556,23 @@ export default function App() {
         </button>
       </aside>
 
-      {/* Left Sidebar Pane (Full width on mobile when not in detail, 360px on desktop) */}
+      {/* Left Sidebar Pane (Full width on desktop for Jelajah/Ruang/Saya, 360px split-pane for Obrolan/Panggilan) */}
       <div
         className={`${
           showMobileDetail ? 'hidden md:flex' : 'flex'
-        } h-dvh w-full shrink-0 flex-col overflow-hidden border-r border-willow-border bg-white md:w-[360px]`}
+        } h-dvh w-full flex-col overflow-hidden bg-white ${
+          showSplitPane
+            ? 'shrink-0 border-r border-willow-border md:w-[360px]'
+            : 'flex-1'
+        }`}
       >
-        <div className="flex flex-1 flex-col overflow-hidden">{sidebarContent}</div>
+        <div
+          className={`flex flex-1 flex-col overflow-hidden ${
+            !showSplitPane ? 'md:mx-auto md:w-full md:max-w-[920px]' : ''
+          }`}
+        >
+          {sidebarContent}
+        </div>
 
         {/* Mobile Bottom Nav */}
         <div className="md:hidden">
@@ -561,102 +584,104 @@ export default function App() {
         </div>
       </div>
 
-      {/* Right Main Stage (Hidden on mobile unless detail is open; always visible on desktop) */}
-      <main
-        className={`${
-          showMobileDetail ? 'flex' : 'hidden md:flex'
-        } h-dvh flex-1 flex-col overflow-hidden bg-white`}
-      >
-        {activeCall ? (
-          <StreamCallOverlay
-            me={me}
-            callId={activeCall.id}
-            callName={activeCall.name}
-            kind={activeCall.kind}
-            onEnd={() => setActiveCall(null)}
-          />
-        ) : screen === 'ai' ? (
-          <AiWorkbuddyScreen
-            rooms={rooms}
-            onOpenRoom={(id) => void openRoom(id)}
-          />
-        ) : screen === 'board' && activeRoom ? (
-          <BoardScreen
-            me={me}
-            room={activeRoom}
-            todayOnly={boardTodayOnly}
-            onToggleToday={setBoardTodayOnly}
-            onBack={() => setScreen('chat')}
-            onAddTask={() => setModal({ type: 'newTask', roomId: activeRoom.id })}
-            onMoveTask={(mid, stage) => void handleMoveTask(mid, stage)}
-            onReviewTask={(mid, accept, tok) => void handleReviewTask(mid, accept, tok)}
-            onToggleStep={(mid, text, checked) => void handleToggleStep(mid, text, checked)}
-          />
-        ) : screen === 'assistant' && activeRoom ? (
-          <AssistantScreen
-            me={me}
-            room={activeRoom}
-            askResult={askResult}
-            proposals={proposals}
-            loadingProposals={loadingProposals}
-            onBack={() => setScreen('chat')}
-            onAsk={handleAsk}
-            onConfirmProposal={handleConfirmProposal}
-          />
-        ) : activeRoom ? (
-          <ChatDetailScreen
-            me={me}
-            room={activeRoom}
-            excludeFromAi={excludeFromAi}
-            onExcludeChange={setExcludeFromAi}
-            onBack={() => {
-              setActiveRoom(null)
-              setRoomId(null)
-              setScreen('chats')
-            }}
-            onOpenBoard={() => setScreen('board')}
-            onOpenAssistant={() => void handleOpenAssistant()}
-            onActivateWorkspace={() => void handleActivateWorkspace()}
-            onToggleConsent={(allow) => void handleToggleConsent(allow)}
-            onSendMessage={handleSendMessage}
-            onSendFile={async (file) => {
-              try {
-                await uploadAndSendFile(activeRoom.id, file)
-                toast('Lampiran terkirim')
-              } catch (err: any) {
-                toast(err?.message || 'Gagal mengunggah file')
-                throw err
-              }
-            }}
-            onTyping={(isTyping) => void sendMatrixTyping(activeRoom.id, isTyping)}
-            onOpenMessageMenu={(msg) => setModal({ type: 'message', message: msg })}
-            onStartCall={(kind) => {
-              setActiveCall({ id: activeRoom.id, name: activeRoom.name, kind })
-            }}
-          />
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center bg-willow-surface/50 px-8 text-center">
-            <img
-              src="/logo.svg"
-              alt="willow"
-              className="mb-4 h-16 w-16 rounded-2xl shadow-[0_10px_28px_rgba(0,200,83,0.2)]"
+      {/* Right Main Stage */}
+      {showSplitPane && (
+        <main
+          className={`${
+            showMobileDetail ? 'flex' : 'hidden md:flex'
+          } h-dvh flex-1 flex-col overflow-hidden bg-white`}
+        >
+          {activeCall ? (
+            <StreamCallOverlay
+              me={me}
+              callId={activeCall.id}
+              callName={activeCall.name}
+              kind={activeCall.kind}
+              onEnd={() => setActiveCall(null)}
             />
-            <h2 className="text-[24px] font-extrabold tracking-[-0.03em] text-willow-ink">
-              Willow Web
-            </h2>
-            <p className="mt-1.5 max-w-sm text-[14px] text-willow-muted">
-              Pilih percakapan di sebelah kiri atau mulai obrolan baru. Terhubung ke Matrix v1.20 & Stream Video.
-            </p>
-            <button
-              type="button"
-              onClick={() => setModal({ type: 'newChat' })}
-              className="mt-5 cursor-pointer rounded-full bg-willow-primary px-6 py-2.5 text-[14px] font-semibold text-white shadow-[0_6px_18px_rgba(0,200,83,0.28)]"
-            >
-              Mulai Obrolan Baru
-            </button>
-          </div>
-        )}
-      </main>
+          ) : screen === 'ai' ? (
+            <AiWorkbuddyScreen
+              rooms={rooms}
+              onOpenRoom={(id) => void openRoom(id)}
+            />
+          ) : screen === 'board' && activeRoom ? (
+            <BoardScreen
+              me={me}
+              room={activeRoom}
+              todayOnly={boardTodayOnly}
+              onToggleToday={setBoardTodayOnly}
+              onBack={() => setScreen('chat')}
+              onAddTask={() => setModal({ type: 'newTask', roomId: activeRoom.id })}
+              onMoveTask={(mid, stage) => void handleMoveTask(mid, stage)}
+              onReviewTask={(mid, accept, tok) => void handleReviewTask(mid, accept, tok)}
+              onToggleStep={(mid, text, checked) => void handleToggleStep(mid, text, checked)}
+            />
+          ) : screen === 'assistant' && activeRoom ? (
+            <AssistantScreen
+              me={me}
+              room={activeRoom}
+              askResult={askResult}
+              proposals={proposals}
+              loadingProposals={loadingProposals}
+              onBack={() => setScreen('chat')}
+              onAsk={handleAsk}
+              onConfirmProposal={handleConfirmProposal}
+            />
+          ) : activeRoom ? (
+            <ChatDetailScreen
+              me={me}
+              room={activeRoom}
+              excludeFromAi={excludeFromAi}
+              onExcludeChange={setExcludeFromAi}
+              onBack={() => {
+                setActiveRoom(null)
+                setRoomId(null)
+                setScreen('chats')
+              }}
+              onOpenBoard={() => setScreen('board')}
+              onOpenAssistant={() => void handleOpenAssistant()}
+              onActivateWorkspace={() => void handleActivateWorkspace()}
+              onToggleConsent={(allow) => void handleToggleConsent(allow)}
+              onSendMessage={handleSendMessage}
+              onSendFile={async (file) => {
+                try {
+                  await uploadAndSendFile(activeRoom.id, file)
+                  toast('Lampiran terkirim')
+                } catch (err: any) {
+                  toast(err?.message || 'Gagal mengunggah file')
+                  throw err
+                }
+              }}
+              onTyping={(isTyping) => void sendMatrixTyping(activeRoom.id, isTyping)}
+              onOpenMessageMenu={(msg) => setModal({ type: 'message', message: msg })}
+              onStartCall={(kind) => {
+                setActiveCall({ id: activeRoom.id, name: activeRoom.name, kind })
+              }}
+            />
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center bg-willow-surface/50 px-8 text-center">
+              <img
+                src="/logo.svg"
+                alt="willow"
+                className="mb-4 h-16 w-16 rounded-2xl shadow-[0_10px_28px_rgba(0,200,83,0.2)]"
+              />
+              <h2 className="text-[24px] font-extrabold tracking-[-0.03em] text-willow-ink">
+                Willow Web
+              </h2>
+              <p className="mt-1.5 max-w-sm text-[14px] text-willow-muted">
+                Pilih percakapan di sebelah kiri atau mulai obrolan baru. Terhubung real-time ke Matrix v1.20 & Stream Video.
+              </p>
+              <button
+                type="button"
+                onClick={() => setModal({ type: 'newChat' })}
+                className="mt-5 cursor-pointer rounded-full bg-willow-primary px-6 py-2.5 text-[14px] font-semibold text-white shadow-[0_6px_18px_rgba(0,200,83,0.28)]"
+              >
+                Mulai Obrolan Baru
+              </button>
+            </div>
+          )}
+        </main>
+      )}
 
       {/* Modals */}
       {modal?.type === 'message' && modal.message && activeRoom && (

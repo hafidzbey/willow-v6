@@ -3,6 +3,7 @@ import {
   Bell,
   ChevronRight,
   CreditCard,
+  Download,
   Laptop,
   Layers,
   LogOut,
@@ -60,7 +61,7 @@ export function MeScreen({
     <div className="flex flex-1 flex-col overflow-hidden bg-white">
       <header className="px-4 pb-2 pt-3">
         <h1 className="text-[24px] font-extrabold tracking-[-0.03em] text-willow-ink">
-          Profil
+          Saya
         </h1>
       </header>
 
@@ -80,6 +81,29 @@ export function MeScreen({
           </div>
           <QrCode className="h-6 w-6 text-willow-muted" />
         </div>
+
+        {/* Download Android APK */}
+        <a
+          href="/download/willow-v6.apk"
+          target="_blank"
+          rel="noreferrer"
+          className="mb-4 flex items-center justify-between rounded-2xl border border-willow-primary/30 bg-willow-light/70 px-3.5 py-3 text-left transition hover:bg-willow-light"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-willow-primary text-white">
+              <Download className="h-[18px] w-[18px]" />
+            </span>
+            <div>
+              <p className="text-[14px] font-bold text-willow-wordmark">
+                Unduh Aplikasi Android (APK)
+              </p>
+              <p className="text-[11.5px] text-willow-dark">
+                Willow v6 Kotlin · Tema & Logo Hijau (~21 MB)
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-willow-dark" />
+        </a>
 
         <div className="divide-y divide-willow-border rounded-2xl border border-willow-border bg-white">
           {rows.map((r) => {

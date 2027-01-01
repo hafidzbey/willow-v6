@@ -1,27 +1,30 @@
-import { Briefcase, MessageCircle, Phone, User } from 'lucide-react'
+import { Briefcase, Compass, MessageCircle, Phone, User } from 'lucide-react'
 import type { Screen } from '../types'
+
+export type MainTab = 'chats' | 'explore' | 'calls' | 'work' | 'me'
 
 interface BottomNavProps {
   active: Screen
   unreadTotal?: number
-  onNavigate: (screen: 'chats' | 'calls' | 'work' | 'me') => void
+  onNavigate: (screen: MainTab) => void
 }
 
 export function BottomNav({ active, unreadTotal = 0, onNavigate }: BottomNavProps) {
   const items: Array<{
-    id: 'chats' | 'calls' | 'work' | 'me'
+    id: MainTab
     label: string
     icon: typeof MessageCircle
     badge?: number
   }> = [
-    { id: 'chats', label: 'Chat', icon: MessageCircle, badge: unreadTotal },
+    { id: 'chats', label: 'Obrolan', icon: MessageCircle, badge: unreadTotal },
+    { id: 'explore', label: 'Jelajah', icon: Compass },
     { id: 'calls', label: 'Panggilan', icon: Phone },
-    { id: 'work', label: 'Workspace', icon: Briefcase },
-    { id: 'me', label: 'Profil', icon: User },
+    { id: 'work', label: 'Ruang', icon: Briefcase },
+    { id: 'me', label: 'Saya', icon: User },
   ]
 
   return (
-    <nav className="grid grid-cols-4 border-t border-willow-border bg-white/95 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur">
+    <nav className="grid grid-cols-5 border-t border-willow-border bg-white/95 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur">
       {items.map((item) => {
         const Icon = item.icon
         const isActive =
@@ -44,7 +47,7 @@ export function BottomNav({ active, unreadTotal = 0, onNavigate }: BottomNavProp
                 </span>
               ) : null}
             </div>
-            <span className={`text-[11px] ${isActive ? 'font-semibold' : 'font-medium'}`}>
+            <span className={`text-[10.5px] ${isActive ? 'font-semibold' : 'font-medium'}`}>
               {item.label}
             </span>
           </button>

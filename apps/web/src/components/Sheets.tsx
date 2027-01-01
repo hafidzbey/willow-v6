@@ -10,13 +10,13 @@ interface SheetBackdropProps {
 function SheetBackdrop({ onClose, children }: SheetBackdropProps) {
   return (
     <div
-      className="absolute inset-0 z-30 flex items-end justify-center bg-[#172b22]/45"
+      className="fixed inset-0 z-40 flex items-end justify-center bg-[#111B15]/45 backdrop-blur-[2px] md:items-center md:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="grid max-h-[82%] w-full gap-2.5 overflow-y-auto rounded-t-[24px] bg-white px-[18px] pb-6 pt-[18px]">
-        <div className="mx-auto mb-1 h-1 w-[38px] rounded-full bg-[#d5dbe0]" />
+      <div className="grid max-h-[85dvh] w-full max-w-md gap-2.5 overflow-y-auto rounded-t-[24px] bg-white px-5 pb-6 pt-5 shadow-2xl md:rounded-3xl">
+        <div className="mx-auto mb-1 h-1 w-[38px] rounded-full bg-[#d5dbe0] md:hidden" />
         {children}
       </div>
     </div>

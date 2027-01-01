@@ -7,6 +7,7 @@ export type Screen =
   | 'auth'
   | 'chats'
   | 'chat'
+  | 'explore'
   | 'work'
   | 'ai'
   | 'calls'
