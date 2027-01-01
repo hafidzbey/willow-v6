@@ -53,6 +53,7 @@ export interface QrChallengeDto {
   pairCode: string
   secret: string
   qrPayload: string
+  createdAt?: number
   expiresAt: number
 }
 
@@ -60,7 +61,9 @@ export interface QrInspectDto {
   challengeId: string
   pairCode: string
   deviceLabel: string
+  userAgent?: string
   ip?: string
+  createdAt?: number
   expiresAt: number
 }
 

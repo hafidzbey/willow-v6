@@ -268,7 +268,7 @@ export function DevicesView({ me }: DevicesViewProps) {
               setManualQrCode(e.target.value)
               if (scanError) setScanError('')
             }}
-            placeholder="Kode 6 karakter (ABC-123) atau link QR"
+            placeholder="Kode 6 karakter (ABC-234) atau link QR"
             className="min-w-0 flex-1 rounded-full border border-willow-border bg-white px-3.5 py-2 text-[13px] text-willow-ink outline-none focus:border-willow-primary"
           />
           <button

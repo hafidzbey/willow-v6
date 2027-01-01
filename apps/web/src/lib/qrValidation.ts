@@ -1,6 +1,6 @@
-const CHALLENGE_ID_RE = /^[a-f0-9]{32}$/i
+const CHALLENGE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PAIR_CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/
-const ALLOWED_QR_HOSTS = new Set(['web.willowchat.biz.id', 'localhost', '127.0.0.1'])
+const ALLOWED_QR_ORIGINS = new Set(['https://web.willowchat.biz.id'])
 
 export type QrValidationResult =
   | { ok: true; codeOrId: string }
@@ -8,7 +8,7 @@ export type QrValidationResult =
 
 /**
  * Validates scanned or manually entered QR Willow login inputs.
- * Rejects foreign domains, non-HTTPS remote URLs, and malformed challenge/pair codes.
+ * Rejects foreign origins, non-HTTPS remote URLs, and malformed challenge/pair codes.
  */
 export function validateQrInput(raw: string): QrValidationResult {
   const trimmed = raw.trim()
@@ -24,14 +24,18 @@ export function validateQrInput(raw: string): QrValidationResult {
       return { ok: false, error: 'Format tautan QR tidak valid.' }
     }
 
-    const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1'
-    if (url.protocol !== 'https:' && !(isLocal && url.protocol === 'http:')) {
+    const isLocalDev =
+      import.meta.env.DEV &&
+      (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
+
+    if (url.protocol !== 'https:' && !(isLocalDev && url.protocol === 'http:')) {
       return { ok: false, error: 'Tautan QR ditolak: protokol harus HTTPS.' }
     }
 
     const sameOrigin =
       typeof window !== 'undefined' && url.origin === window.location.origin
-    if (!sameOrigin && !ALLOWED_QR_HOSTS.has(url.hostname)) {
+
+    if (!sameOrigin && !isLocalDev && !ALLOWED_QR_ORIGINS.has(url.origin)) {
       return {
         ok: false,
         error: 'Tautan QR ditolak: domain tidak berasal dari Willow resmi.',
@@ -58,6 +62,6 @@ export function validateQrInput(raw: string): QrValidationResult {
   return {
     ok: false,
     error:
-      'Format kode tidak valid. Gunakan kode tautan 6 karakter (mis. ABC-123) atau QR resmi Willow.',
+      'Format kode tidak valid. Gunakan kode tautan 6 karakter (mis. ABC-234) atau QR resmi Willow.',
   }
 }

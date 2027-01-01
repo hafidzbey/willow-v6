@@ -64,21 +64,30 @@ export class AuthController {
     @Body() body: { deviceLabel?: string },
     @Req() request: Request,
   ) {
-    return this.qrAuth.create(body?.deviceLabel || 'Willow Web', request.ip || 'unknown')
+    return this.qrAuth.create(
+      body?.deviceLabel || 'Willow Web',
+      request.ip || 'unknown',
+      request.headers['user-agent'],
+    )
   }
 
   @Get('qr/status')
   qrStatus(
     @Query('id') id = '',
     @Query('secret') secret = '',
+    @Req() request: Request,
   ) {
-    return this.qrAuth.status(id, secret)
+    return this.qrAuth.status(id, secret, request.ip || 'unknown')
   }
 
   @Get('qr/inspect')
   @UseGuards(AuthGuard)
-  inspectQr(@Query('codeOrId') codeOrId = '') {
-    return this.qrAuth.inspect(codeOrId)
+  inspectQr(
+    @Query('codeOrId') codeOrId = '',
+    @CurrentUser() auth: AuthContext,
+    @Req() request: Request,
+  ) {
+    return this.qrAuth.inspect(codeOrId, auth.userId, request.ip || 'unknown')
   }
 
   @Post('qr/approve')
@@ -98,8 +107,12 @@ export class AuthController {
   @Post('qr/reject')
   @HttpCode(200)
   @UseGuards(AuthGuard)
-  rejectQr(@Body() body: { codeOrId?: string }) {
-    return this.qrAuth.reject(body?.codeOrId || '')
+  rejectQr(
+    @Body() body: { codeOrId?: string },
+    @CurrentUser() auth: AuthContext,
+    @Req() request: Request,
+  ) {
+    return this.qrAuth.reject(body?.codeOrId || '', auth.userId, request.ip || 'unknown')
   }
 
   @Post('refresh')

@@ -66,6 +66,19 @@ export function QrApproveModal({
   const formatPairCode = (code: string) =>
     code.length === 6 ? `${code.slice(0, 3)}-${code.slice(3)}` : code
 
+  const formatRequestTime = (ts?: number) => {
+    if (!ts) return ''
+    try {
+      return new Intl.DateTimeFormat('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }).format(new Date(ts))
+    } catch {
+      return ''
+    }
+  }
+
   const handleApprove = async () => {
     if (!challenge || submitting) return
     setSubmitting(true)
@@ -166,15 +179,25 @@ export function QrApproveModal({
           <div className="mt-4 space-y-3.5">
             <div className="flex items-start gap-3 rounded-2xl border border-willow-border bg-willow-surface/70 p-3.5">
               <Laptop className="mt-0.5 h-6 w-6 shrink-0 text-willow-primary" />
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-0.5">
                 <p className="truncate text-[14px] font-bold text-willow-ink">
                   {challenge.deviceLabel}
                 </p>
-                <p className="mt-0.5 text-[12px] text-willow-muted">
+                {challenge.userAgent && (
+                  <p className="truncate text-[12px] text-willow-muted">
+                    Browser/OS: {challenge.userAgent}
+                  </p>
+                )}
+                <p className="text-[12px] text-willow-muted">
                   Kode: <b className="font-mono text-willow-ink">{formatPairCode(challenge.pairCode)}</b>
-                  {challenge.ip ? ` · IP ${challenge.ip}` : ''}
+                  {' · '}IP {challenge.ip || 'tidak diketahui'}
                 </p>
-                <p className="mt-0.5 text-[11.5px] font-medium text-willow-dark">
+                {challenge.createdAt && formatRequestTime(challenge.createdAt) && (
+                  <p className="text-[11.5px] text-willow-muted">
+                    Diminta pukul {formatRequestTime(challenge.createdAt)}
+                  </p>
+                )}
+                <p className="pt-0.5 text-[11.5px] font-medium text-willow-dark">
                   {remainingSec > 0 ? `Berlaku ${remainingSec} detik` : 'Kode kedaluwarsa'}
                 </p>
               </div>
@@ -192,8 +215,8 @@ export function QrApproveModal({
                 className="mt-0.5 h-4 w-4 shrink-0 accent-willow-dark"
               />
               <span>
-                Saya yakin perangkat di atas adalah milik saya dan saya sendiri yang
-                memindai QR Willow ini.
+                Saya yakin perangkat di atas milik saya dan bukan QR/kode yang dikirim
+                orang lain lewat chat.
               </span>
             </label>
 
