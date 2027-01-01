@@ -47,6 +47,7 @@ services:
       context: ../apps/web
       args:
         VITE_MATRIX_HOMESERVER_URL: ${MATRIX_PUBLIC_URL:-https://matrix.willowchat.biz.id}
+        VITE_STREAM_API_KEY: ${VITE_STREAM_API_KEY:-}
     container_name: willow-v6-web
     restart: unless-stopped
 
@@ -59,6 +60,20 @@ services:
       - "127.0.0.1:4100:4100"
     environment:
       PORT: "4100"
+      PUBLIC_ORIGIN: ${WEB_PUBLIC_URL:-https://web.willowchat.biz.id}
+
+  stream-token:
+    build:
+      context: ../services/stream-token
+    container_name: willow-v6-stream-token
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4200:4200"
+    environment:
+      PORT: "4200"
+      STREAM_APP_ID: ${STREAM_APP_ID:-1741762}
+      STREAM_API_KEY: ${STREAM_API_KEY:-}
+      STREAM_API_SECRET: ${STREAM_API_SECRET:-}
       PUBLIC_ORIGIN: ${WEB_PUBLIC_URL:-https://web.willowchat.biz.id}
 
   caddy:

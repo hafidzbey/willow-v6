@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Captions,
+  Check,
+  Copy,
   Mic,
   MicOff,
   MonitorUp,
@@ -8,6 +10,7 @@ import {
   PhoneOff,
   Radio,
   Sparkles,
+  Users,
   Video,
   VideoOff,
   Volume2,
@@ -18,8 +21,10 @@ import {
   StreamVideo,
   StreamVideoClient,
   SpeakerLayout,
+  useCallStateHooks,
   type Call,
 } from '@stream-io/video-react-sdk'
+import '@stream-io/video-react-sdk/dist/css/styles.css'
 import { STREAM_API_KEY, STREAM_APP_ID, STREAM_TOKEN_ENDPOINT } from '../lib/streamConfig'
 
 interface StreamCallOverlayProps {
@@ -28,6 +33,40 @@ interface StreamCallOverlayProps {
   callId: string
   kind: 'voice' | 'video'
   onEnd: () => void
+}
+
+function ActiveStreamStage({ captionsEnabled }: { captionsEnabled: boolean }) {
+  const { useParticipantCount, useCallClosedCaptions } = useCallStateHooks()
+  const participantCount = useParticipantCount()
+  const closedCaptions = useCallClosedCaptions()
+  const latestCaptions = closedCaptions.slice(-2)
+
+  return (
+    <div className="relative flex h-full w-full flex-col overflow-hidden rounded-2xl bg-black/35">
+      <div className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white">
+        <Users className="h-3.5 w-3.5 text-[#2EE678]" />
+        <span>{participantCount} peserta</span>
+      </div>
+
+      <div className="flex-1 overflow-hidden">
+        <SpeakerLayout />
+      </div>
+
+      {captionsEnabled && (
+        <div className="border-t border-white/10 bg-black/65 px-3.5 py-2 text-center text-[12px] text-white/95">
+          {latestCaptions.length > 0 ? (
+            latestCaptions.map((c, idx) => (
+              <p key={`${c.start_time}-${idx}`} className="truncate">
+                <b className="text-[#2EE678]">{c.user?.name || c.user?.id}:</b> {c.text}
+              </p>
+            ))
+          ) : (
+            <p className="text-white/75">[Live Captions & Transcription aktif — menunggu suara…]</p>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function StreamCallOverlay({
@@ -47,7 +86,13 @@ export function StreamCallOverlay({
   const [noiseCancel, setNoiseCancel] = useState(true)
   const [screenSharing, setScreenSharing] = useState(false)
   const [broadcasting, setBroadcasting] = useState(false)
+  const [broadcastOpen, setBroadcastOpen] = useState(false)
+  const [rtmpUrl, setRtmpUrl] = useState('')
   const [dialInOpen, setDialInOpen] = useState(false)
+  const [copiedRoom, setCopiedRoom] = useState(false)
+  const ncCleanupRef = useRef<(() => void) | null>(null)
+
+  const sanitizedCallId = callId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60)
 
   useEffect(() => {
     let active = true
@@ -55,26 +100,34 @@ export function StreamCallOverlay({
     let createdCall: Call | null = null
 
     async function connect() {
-      if (!STREAM_API_KEY) {
-        setStatus(`Stream App ${STREAM_APP_ID} · Mode Pratinjau (butuh VITE_STREAM_API_KEY)`)
-        return
-      }
       try {
         const res = await fetch(STREAM_TOKEN_ENDPOINT, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: me }),
+          body: JSON.stringify({ userId: me, name: me }),
         })
-        if (!res.ok) throw new Error('Token endpoint belum aktif')
-        const { token } = (await res.json()) as { token: string }
+        if (!res.ok) {
+          throw new Error(`Stream App ${STREAM_APP_ID} · Token endpoint belum aktif`)
+        }
+        const data = (await res.json()) as {
+          apiKey?: string
+          token?: string
+          userId?: string
+        }
+        const resolvedApiKey = data.apiKey || STREAM_API_KEY
+        if (!resolvedApiKey || !data.token) {
+          setStatus(`Stream App ${STREAM_APP_ID} · Mode Pratinjau (kredensial belum aktif)`)
+          return
+        }
         if (!active) return
 
+        const resolvedUserId = data.userId || me
         createdClient = StreamVideoClient.getOrCreateInstance({
-          apiKey: STREAM_API_KEY,
-          user: { id: me, name: me },
-          token,
+          apiKey: resolvedApiKey,
+          user: { id: resolvedUserId, name: me },
+          token: data.token,
         })
-        createdCall = createdClient.call('default', callId.replace(/[^a-zA-Z0-9_-]/g, '_'))
+        createdCall = createdClient.call('default', sanitizedCallId)
         await createdCall.join({ create: true })
         if (kind === 'voice') {
           await createdCall.camera.disable().catch(() => {})
@@ -84,17 +137,21 @@ export function StreamCallOverlay({
         setCall(createdCall)
         setStatus('Terhubung via Stream Video')
       } catch (err: any) {
-        if (active) setStatus(err?.message || `Stream App ${STREAM_APP_ID} siap`)
+        if (active) {
+          setStatus(err?.message || `Stream App ${STREAM_APP_ID} siap`)
+        }
       }
     }
 
     void connect()
     return () => {
       active = false
+      ncCleanupRef.current?.()
+      ncCleanupRef.current = null
       void createdCall?.leave().catch(() => {})
       void createdClient?.disconnectUser().catch(() => {})
     }
-  }, [me, callId, kind])
+  }, [me, sanitizedCallId, kind])
 
   const toggleMic = async () => {
     setMuted((v) => !v)
@@ -110,7 +167,7 @@ export function StreamCallOverlay({
     const next = !recording
     setRecording(next)
     if (call) {
-      if (next) await call.startRecording().catch(() => {})
+      if (next) await call.startRecording().catch(() => setStatus('Recording belum diizinkan pada paket Stream'))
       else await call.stopRecording().catch(() => {})
     }
   }
@@ -129,17 +186,70 @@ export function StreamCallOverlay({
     }
   }
 
+  const toggleNoiseCancel = async () => {
+    const next = !noiseCancel
+    setNoiseCancel(next)
+    if (!next) {
+      ncCleanupRef.current?.()
+      ncCleanupRef.current = null
+      return
+    }
+    if (call) {
+      try {
+        const mod = await import('@stream-io/audio-filters-web')
+        const nc = new mod.NoiseCancellation()
+        const supported = await nc.isSupported()
+        if (supported) {
+          await nc.enable()
+          ncCleanupRef.current = () => {
+            void nc.disable().catch(() => {})
+            void nc.dispose().catch(() => {})
+          }
+        }
+      } catch {
+        // Browser lacks AudioWorklet/WASM support; continue without crashing
+      }
+    }
+  }
+
   const toggleScreenShare = async () => {
     setScreenSharing((v) => !v)
     if (call) await call.screenShare.toggle().catch(() => {})
   }
 
-  const toggleBroadcast = async () => {
+  const startOrStopHls = async () => {
     const next = !broadcasting
     setBroadcasting(next)
     if (call) {
-      if (next) await call.startHLS().catch(() => {})
-      else await call.stopHLS().catch(() => {})
+      if (next) {
+        await call.startHLS().catch(() => setStatus('Broadcast HLS gagal dimulai'))
+      } else {
+        await call.stopHLS().catch(() => {})
+        await call.stopRTMPBroadcast('willow-rtmp').catch(() => {})
+      }
+    }
+  }
+
+  const startRtmp = async () => {
+    const url = rtmpUrl.trim()
+    if (!url) return
+    setBroadcasting(true)
+    if (call) {
+      await call
+        .startRTMPBroadcasts({
+          broadcasts: [{ name: 'willow-rtmp', stream_url: url }],
+        })
+        .catch(() => setStatus('Broadcast RTMP gagal dimulai'))
+    }
+  }
+
+  const copyRoomId = async () => {
+    try {
+      await navigator.clipboard.writeText(sanitizedCallId)
+      setCopiedRoom(true)
+      window.setTimeout(() => setCopiedRoom(false), 1800)
+    } catch {
+      // Ignore clipboard failure
     }
   }
 
@@ -171,7 +281,7 @@ export function StreamCallOverlay({
 
         <button
           type="button"
-          onClick={() => setNoiseCancel((v) => !v)}
+          onClick={() => void toggleNoiseCancel()}
           className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl px-2 py-2.5 text-[11px] font-semibold transition ${
             noiseCancel ? 'bg-willow-primary text-white' : 'bg-white/12 text-white/90 hover:bg-white/20'
           }`}
@@ -193,9 +303,9 @@ export function StreamCallOverlay({
 
         <button
           type="button"
-          onClick={() => void toggleBroadcast()}
+          onClick={() => setBroadcastOpen((v) => !v)}
           className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl px-2 py-2.5 text-[11px] font-semibold transition ${
-            broadcasting ? 'bg-amber-500 text-white' : 'bg-white/12 text-white/90 hover:bg-white/20'
+            broadcasting || broadcastOpen ? 'bg-amber-500 text-white' : 'bg-white/12 text-white/90 hover:bg-white/20'
           }`}
         >
           <Radio className="h-4 w-4" />
@@ -214,10 +324,52 @@ export function StreamCallOverlay({
         </button>
       </div>
 
+      {broadcastOpen && (
+        <div className="space-y-2 rounded-2xl bg-black/40 p-3 text-[12px] text-white/95">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold">Broadcast HLS / RTMP</span>
+            <button
+              type="button"
+              onClick={() => void startOrStopHls()}
+              className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-bold ${
+                broadcasting ? 'bg-red-500 text-white' : 'bg-willow-primary text-white'
+              }`}
+            >
+              {broadcasting ? 'Stop Live' : 'Mulai HLS'}
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <input
+              value={rtmpUrl}
+              onChange={(e) => setRtmpUrl(e.target.value)}
+              placeholder="rtmps://a.rtmp.youtube.com/live2/..."
+              className="min-w-0 flex-1 rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-[11.5px] text-white placeholder:text-white/50 outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => void startRtmp()}
+              className="shrink-0 cursor-pointer rounded-xl bg-amber-500 px-3 py-1.5 text-[11px] font-bold text-white"
+            >
+              RTMP
+            </button>
+          </div>
+        </div>
+      )}
+
       {dialInOpen && (
-        <div className="rounded-2xl bg-black/35 px-3.5 py-2.5 text-center text-[12px] text-white/90">
-          SIP Dial-In (Stream App {STREAM_APP_ID}) · Room ID:{' '}
-          <span className="font-mono font-bold">{callId.slice(0, 14)}</span>
+        <div className="flex items-center justify-between gap-2 rounded-2xl bg-black/35 px-3.5 py-2.5 text-[12px] text-white/90">
+          <div className="min-w-0 truncate">
+            SIP Dial-In (App {STREAM_APP_ID}) · Room:{' '}
+            <span className="font-mono font-bold">{sanitizedCallId}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void copyRoomId()}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold hover:bg-white/25"
+          >
+            {copiedRoom ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+            <span>{copiedRoom ? 'Disalin' : 'Salin'}</span>
+          </button>
         </div>
       )}
 
@@ -271,13 +423,11 @@ export function StreamCallOverlay({
         <p className="mt-1 text-[12.5px] text-white/80">{status}</p>
       </div>
 
-      <div className="my-4 flex flex-1 items-center justify-center">
+      <div className="my-4 flex min-h-0 flex-1 items-center justify-center">
         {client && call ? (
           <StreamVideo client={client}>
             <StreamCall call={call}>
-              <div className="h-full w-full overflow-hidden rounded-2xl bg-black/30">
-                <SpeakerLayout />
-              </div>
+              <ActiveStreamStage captionsEnabled={captions} />
             </StreamCall>
           </StreamVideo>
         ) : (
