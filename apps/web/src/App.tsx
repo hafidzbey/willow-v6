@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Briefcase, MessageCircle, Phone, User } from 'lucide-react'
 import { AuthScreen } from './components/AuthScreen'
 import { ChatsScreen } from './components/ChatsScreen'
 import { ChatDetailScreen } from './components/ChatDetailScreen'
@@ -9,6 +10,7 @@ import { MeScreen } from './components/MeScreen'
 import { BottomNav } from './components/BottomNav'
 import { BoardScreen } from './components/BoardScreen'
 import { AssistantScreen } from './components/AssistantScreen'
+import { StreamCallOverlay } from './components/StreamCallOverlay'
 import {
   DailySheet,
   MessageSheet,
@@ -39,6 +41,7 @@ function sortRooms(list: ChatRoom[]): ChatRoom[] {
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('loading')
+  const [sidebarTab, setSidebarTab] = useState<'chats' | 'calls' | 'work' | 'me'>('chats')
   const [me, setMe] = useState<string | null>(null)
   const [rooms, setRooms] = useState<ChatRoom[]>([])
   const [roomId, setRoomId] = useState<string | null>(null)
@@ -109,6 +112,7 @@ export default function App() {
     async (username: string) => {
       meRef.current = username
       setMe(username)
+      setSidebarTab('chats')
       setScreen('chats')
       await syncRooms(false)
     },
@@ -147,6 +151,7 @@ export default function App() {
     async (id: string) => {
       setRoomId(id)
       roomIdRef.current = id
+      setActiveCall(null)
       setScreen('chat')
       try {
         const opened = await apiCall<ChatRoom>('open', { id }, meRef.current)
@@ -385,101 +390,188 @@ export default function App() {
     ? rooms.reduce((sum, r) => sum + roomUnread(r, me), 0)
     : 0
 
-  const showBottomNav =
-    Boolean(me) &&
-    !activeCall &&
-    (screen === 'chats' ||
-      screen === 'work' ||
-      screen === 'ai' ||
-      screen === 'calls' ||
-      screen === 'me')
+  if (screen === 'loading') {
+    return (
+      <div className="flex h-dvh w-full flex-col items-center justify-center gap-3 bg-white">
+        <img src="/logo.svg" alt="willow" className="h-14 w-14 rounded-2xl" />
+        <span className="text-[13px] font-medium text-willow-muted">Memuat willow…</span>
+      </div>
+    )
+  }
+
+  if (screen === 'auth' || !me) {
+    return (
+      <div className="flex h-dvh w-full justify-center bg-[#F4F7F5]">
+        <div className="flex h-dvh w-full max-w-[480px] flex-col overflow-hidden bg-white md:my-auto md:h-[min(90dvh,760px)] md:rounded-3xl md:border md:border-willow-border md:shadow-xl">
+          <AuthScreen onAuthenticate={handleAuthenticate} />
+        </div>
+      </div>
+    )
+  }
+
+  const navigateTab = (next: 'chats' | 'calls' | 'work' | 'me') => {
+    setSidebarTab(next)
+    setScreen(next)
+  }
+
+  const navItems: Array<{
+    id: 'chats' | 'calls' | 'work' | 'me'
+    label: string
+    icon: typeof MessageCircle
+    badge?: number
+  }> = [
+    { id: 'chats', label: 'Chat', icon: MessageCircle, badge: unreadTotal },
+    { id: 'calls', label: 'Panggilan', icon: Phone },
+    { id: 'work', label: 'Workspace', icon: Briefcase },
+    { id: 'me', label: 'Profil', icon: User },
+  ]
+
+  const sidebarContent = (
+    <>
+      {sidebarTab === 'chats' && (
+        <ChatsScreen
+          me={me}
+          rooms={rooms}
+          search={search}
+          onSearchChange={setSearch}
+          onOpenRoom={(id) => void openRoom(id)}
+          onSync={() => void syncRooms(false).then(() => toast('Tersinkron'))}
+          onNewChat={() => setModal({ type: 'newChat' })}
+          onOpenAi={() => setScreen('ai')}
+        />
+      )}
+      {sidebarTab === 'calls' && (
+        <CallsScreen
+          me={me}
+          rooms={rooms}
+          activeCall={null}
+          onStartCall={(id, name, kind) => {
+            setActiveCall({ id, name, kind })
+            setScreen('calls')
+          }}
+          onEndCall={() => setActiveCall(null)}
+        />
+      )}
+      {sidebarTab === 'work' && (
+        <WorkScreen
+          me={me}
+          rooms={rooms}
+          onOpenRoom={(id) => void openRoom(id)}
+          onAddTask={() =>
+            setModal({ type: 'newTask', roomId: rooms[0]?.id || 'private' })
+          }
+          onOpenDaily={() => setModal({ type: 'daily' })}
+          onOpenAi={() => setScreen('ai')}
+          onOpenBilling={() => {
+            setSidebarTab('me')
+            setScreen('me')
+          }}
+        />
+      )}
+      {sidebarTab === 'me' && (
+        <MeScreen
+          me={me}
+          onOpenWork={() => navigateTab('work')}
+          onOpenAi={() => setScreen('ai')}
+          onLogout={() => void handleLogout()}
+        />
+      )}
+    </>
+  )
+
+  const showMobileDetail =
+    screen === 'chat' ||
+    screen === 'board' ||
+    screen === 'assistant' ||
+    screen === 'ai' ||
+    Boolean(activeCall)
 
   return (
-    <div className="flex h-dvh w-full justify-center bg-[#F4F7F5]">
-      <div className="relative flex h-dvh w-full max-w-[480px] flex-col overflow-hidden bg-white sm:border-x sm:border-willow-border sm:shadow-[0_12px_40px_rgba(17,27,21,0.06)]">
-        {screen === 'loading' && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-white">
-            <img src="/logo.svg" alt="willow" className="h-14 w-14 rounded-2xl" />
-            <span className="text-[13px] font-medium text-willow-muted">Memuat willow…</span>
+    <div className="relative flex h-dvh w-full overflow-hidden bg-white">
+      {/* Desktop Left Navigation Rail (element-web style) */}
+      <aside className="hidden w-[68px] shrink-0 flex-col items-center justify-between border-r border-willow-border bg-willow-surface py-4 md:flex">
+        <div className="flex flex-col items-center gap-5">
+          <img
+            src="/logo.svg"
+            alt="willow"
+            className="h-10 w-10 rounded-xl shadow-[0_4px_12px_rgba(0,200,83,0.22)]"
+          />
+          <div className="flex flex-col gap-2">
+            {navItems.map((item) => {
+              const Icon = item.icon
+              const active = sidebarTab === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  onClick={() => navigateTab(item.id)}
+                  className={`relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-2xl transition ${
+                    active
+                      ? 'bg-willow-primary text-white shadow-[0_4px_12px_rgba(0,200,83,0.28)]'
+                      : 'text-willow-muted hover:bg-white hover:text-willow-ink'
+                  }`}
+                >
+                  <Icon className="h-5 w-5" />
+                  {item.badge && item.badge > 0 ? (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-willow-dark px-1 text-[10px] font-bold text-white">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
           </div>
-        )}
+        </div>
 
-        {screen === 'auth' && <AuthScreen onAuthenticate={handleAuthenticate} />}
+        <button
+          type="button"
+          onClick={() => navigateTab('me')}
+          title={`@${me}`}
+          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-willow-light text-[13px] font-bold text-willow-dark"
+        >
+          {me.slice(0, 2).toUpperCase()}
+        </button>
+      </aside>
 
-        {screen === 'chats' && me && (
-          <ChatsScreen
-            me={me}
-            rooms={rooms}
-            search={search}
-            onSearchChange={setSearch}
-            onOpenRoom={(id) => void openRoom(id)}
-            onSync={() => void syncRooms(false).then(() => toast('Tersinkron'))}
-            onNewChat={() => setModal({ type: 'newChat' })}
-            onOpenAi={() => setScreen('ai')}
+      {/* Left Sidebar Pane (Full width on mobile when not in detail, 360px on desktop) */}
+      <div
+        className={`${
+          showMobileDetail ? 'hidden md:flex' : 'flex'
+        } h-dvh w-full shrink-0 flex-col overflow-hidden border-r border-willow-border bg-white md:w-[360px]`}
+      >
+        <div className="flex flex-1 flex-col overflow-hidden">{sidebarContent}</div>
+
+        {/* Mobile Bottom Nav */}
+        <div className="md:hidden">
+          <BottomNav
+            active={sidebarTab}
+            unreadTotal={unreadTotal}
+            onNavigate={navigateTab}
           />
-        )}
+        </div>
+      </div>
 
-        {screen === 'work' && me && (
-          <WorkScreen
+      {/* Right Main Stage (Hidden on mobile unless detail is open; always visible on desktop) */}
+      <main
+        className={`${
+          showMobileDetail ? 'flex' : 'hidden md:flex'
+        } h-dvh flex-1 flex-col overflow-hidden bg-white`}
+      >
+        {activeCall ? (
+          <StreamCallOverlay
             me={me}
-            rooms={rooms}
-            onOpenRoom={(id) => void openRoom(id)}
-            onAddTask={() =>
-              setModal({ type: 'newTask', roomId: rooms[0]?.id || 'private' })
-            }
-            onOpenDaily={() => setModal({ type: 'daily' })}
-            onOpenAi={() => setScreen('ai')}
-            onOpenBilling={() => setScreen('me')}
+            callId={activeCall.id}
+            callName={activeCall.name}
+            kind={activeCall.kind}
+            onEnd={() => setActiveCall(null)}
           />
-        )}
-
-        {screen === 'ai' && me && (
+        ) : screen === 'ai' ? (
           <AiWorkbuddyScreen
             rooms={rooms}
             onOpenRoom={(id) => void openRoom(id)}
           />
-        )}
-
-        {screen === 'calls' && me && (
-          <CallsScreen
-            me={me}
-            rooms={rooms}
-            activeCall={activeCall}
-            onStartCall={(id, name, kind) => setActiveCall({ id, name, kind })}
-            onEndCall={() => setActiveCall(null)}
-          />
-        )}
-
-        {screen === 'me' && me && (
-          <MeScreen
-            me={me}
-            onOpenWork={() => setScreen('work')}
-            onOpenAi={() => setScreen('ai')}
-            onLogout={() => void handleLogout()}
-          />
-        )}
-
-        {screen === 'chat' && me && activeRoom && (
-          <ChatDetailScreen
-            me={me}
-            room={activeRoom}
-            excludeFromAi={excludeFromAi}
-            onExcludeChange={setExcludeFromAi}
-            onBack={() => setScreen('chats')}
-            onOpenBoard={() => setScreen('board')}
-            onOpenAssistant={() => void handleOpenAssistant()}
-            onActivateWorkspace={() => void handleActivateWorkspace()}
-            onToggleConsent={(allow) => void handleToggleConsent(allow)}
-            onSendMessage={handleSendMessage}
-            onOpenMessageMenu={(msg) => setModal({ type: 'message', message: msg })}
-            onStartCall={(kind) => {
-              setActiveCall({ id: activeRoom.id, name: activeRoom.name, kind })
-              setScreen('calls')
-            }}
-          />
-        )}
-
-        {screen === 'board' && me && activeRoom && (
+        ) : screen === 'board' && activeRoom ? (
           <BoardScreen
             me={me}
             room={activeRoom}
@@ -491,9 +583,7 @@ export default function App() {
             onReviewTask={(mid, accept, tok) => void handleReviewTask(mid, accept, tok)}
             onToggleStep={(mid, text, checked) => void handleToggleStep(mid, text, checked)}
           />
-        )}
-
-        {screen === 'assistant' && me && activeRoom && (
+        ) : screen === 'assistant' && activeRoom ? (
           <AssistantScreen
             me={me}
             room={activeRoom}
@@ -504,119 +594,154 @@ export default function App() {
             onAsk={handleAsk}
             onConfirmProposal={handleConfirmProposal}
           />
-        )}
-
-        {showBottomNav && (
-          <BottomNav
-            active={screen}
-            unreadTotal={unreadTotal}
-            onNavigate={(next) => setScreen(next)}
-          />
-        )}
-
-        {modal?.type === 'message' && modal.message && activeRoom && me && (
-          <MessageSheet
+        ) : activeRoom ? (
+          <ChatDetailScreen
             me={me}
-            message={modal.message}
-            isWorkspace={activeRoom.kind === 'Workspace'}
-            onClose={() => setModal(null)}
-            onReact={(emoji, add) => {
-              const msg = modal.message!
-              setModal(null)
-              void apiCall(
-                'react',
-                { id: activeRoom.id, mid: msg.id, emoji, add },
-                me
-              )
-                .then(() => refreshActiveRoom(activeRoom.id))
-                .catch((e) => toast(e?.message || 'Gagal bereaksi'))
+            room={activeRoom}
+            excludeFromAi={excludeFromAi}
+            onExcludeChange={setExcludeFromAi}
+            onBack={() => {
+              setActiveRoom(null)
+              setRoomId(null)
+              setScreen('chats')
             }}
-            onPin={(pin) => {
-              const msg = modal.message!
-              setModal(null)
-              void apiCall('pin', { id: activeRoom.id, mid: msg.id, pin }, me)
-                .then(() => refreshActiveRoom(activeRoom.id))
-                .catch((e) => toast(e?.message || 'Gagal menyematkan'))
-            }}
-            onMarkTask={() => {
-              const msg = modal.message!
-              setModal(null)
-              void apiCall(
-                'mark',
-                {
-                  id: activeRoom.id,
-                  mid: msg.id,
-                  tag: 'Tugas',
-                  owner: me,
-                  due: todayWita(),
-                  priority: 'Biasa',
-                },
-                me
-              )
-                .then(async () => {
-                  toast('Dijadikan tugas')
-                  await refreshActiveRoom(activeRoom.id)
-                })
-                .catch((e) => toast(e?.message || 'Gagal menjadikan tugas'))
-            }}
-            onMarkDecision={() => {
-              const msg = modal.message!
-              setModal(null)
-              void apiCall(
-                'mark',
-                {
-                  id: activeRoom.id,
-                  mid: msg.id,
-                  tag: 'Keputusan',
-                  owner: me,
-                  due: '',
-                },
-                me
-              )
-                .then(async () => {
-                  toast('Keputusan dicatat')
-                  await refreshActiveRoom(activeRoom.id)
-                })
-                .catch((e) => toast(e?.message || 'Gagal mencatat keputusan'))
-            }}
-            onExclude={() => {
-              const msg = modal.message!
-              setModal(null)
-              void apiCall('exclude', { id: activeRoom.id, mid: msg.id }, me)
-                .then(() => refreshActiveRoom(activeRoom.id))
-                .catch((e) => toast(e?.message || 'Gagal mengecualikan pesan'))
+            onOpenBoard={() => setScreen('board')}
+            onOpenAssistant={() => void handleOpenAssistant()}
+            onActivateWorkspace={() => void handleActivateWorkspace()}
+            onToggleConsent={(allow) => void handleToggleConsent(allow)}
+            onSendMessage={handleSendMessage}
+            onOpenMessageMenu={(msg) => setModal({ type: 'message', message: msg })}
+            onStartCall={(kind) => {
+              setActiveCall({ id: activeRoom.id, name: activeRoom.name, kind })
             }}
           />
-        )}
-
-        {modal?.type === 'newChat' && (
-          <NewChatSheet onClose={() => setModal(null)} onSubmit={handleCreateChat} />
-        )}
-
-        {modal?.type === 'newTask' && modal.roomId && (
-          <NewTaskSheet
-            isPrivate={modal.roomId === 'private'}
-            onClose={() => setModal(null)}
-            onSubmit={(title, due, priority) =>
-              handleCreateTask(modal.roomId!, title, due, priority)
-            }
-          />
-        )}
-
-        {modal?.type === 'daily' && (
-          <DailySheet
-            initialPrefs={defaultDailyPrefs}
-            onClose={() => setModal(null)}
-            onSave={handleSaveDaily}
-          />
-        )}
-
-        {snack && (
-          <div className="absolute bottom-[74px] left-4 right-4 z-50 rounded-full bg-willow-ink px-4 py-2.5 text-center text-[13px] font-medium text-white shadow-lg">
-            {snack}
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center bg-willow-surface/50 px-8 text-center">
+            <img
+              src="/logo.svg"
+              alt="willow"
+              className="mb-4 h-16 w-16 rounded-2xl shadow-[0_10px_28px_rgba(0,200,83,0.2)]"
+            />
+            <h2 className="text-[24px] font-extrabold tracking-[-0.03em] text-willow-ink">
+              Willow Web
+            </h2>
+            <p className="mt-1.5 max-w-sm text-[14px] text-willow-muted">
+              Pilih percakapan di sebelah kiri atau mulai obrolan baru. Terhubung ke Matrix v1.20 & Stream Video.
+            </p>
+            <button
+              type="button"
+              onClick={() => setModal({ type: 'newChat' })}
+              className="mt-5 cursor-pointer rounded-full bg-willow-primary px-6 py-2.5 text-[14px] font-semibold text-white shadow-[0_6px_18px_rgba(0,200,83,0.28)]"
+            >
+              Mulai Obrolan Baru
+            </button>
           </div>
         )}
-      </div>
+      </main>
+
+      {/* Modals */}
+      {modal?.type === 'message' && modal.message && activeRoom && (
+        <MessageSheet
+          me={me}
+          message={modal.message}
+          isWorkspace={activeRoom.kind === 'Workspace'}
+          onClose={() => setModal(null)}
+          onReact={(emoji, add) => {
+            const msg = modal.message!
+            setModal(null)
+            void apiCall(
+              'react',
+              { id: activeRoom.id, mid: msg.id, emoji, add },
+              me
+            )
+              .then(() => refreshActiveRoom(activeRoom.id))
+              .catch((e) => toast(e?.message || 'Gagal bereaksi'))
+          }}
+          onPin={(pin) => {
+            const msg = modal.message!
+            setModal(null)
+            void apiCall('pin', { id: activeRoom.id, mid: msg.id, pin }, me)
+              .then(() => refreshActiveRoom(activeRoom.id))
+              .catch((e) => toast(e?.message || 'Gagal menyematkan'))
+          }}
+          onMarkTask={() => {
+            const msg = modal.message!
+            setModal(null)
+            void apiCall(
+              'mark',
+              {
+                id: activeRoom.id,
+                mid: msg.id,
+                tag: 'Tugas',
+                owner: me,
+                due: todayWita(),
+                priority: 'Biasa',
+              },
+              me
+            )
+              .then(async () => {
+                toast('Dijadikan tugas')
+                await refreshActiveRoom(activeRoom.id)
+              })
+              .catch((e) => toast(e?.message || 'Gagal menjadikan tugas'))
+          }}
+          onMarkDecision={() => {
+            const msg = modal.message!
+            setModal(null)
+            void apiCall(
+              'mark',
+              {
+                id: activeRoom.id,
+                mid: msg.id,
+                tag: 'Keputusan',
+                owner: me,
+                due: '',
+              },
+              me
+            )
+              .then(async () => {
+                toast('Keputusan dicatat')
+                await refreshActiveRoom(activeRoom.id)
+              })
+              .catch((e) => toast(e?.message || 'Gagal mencatat keputusan'))
+          }}
+          onExclude={() => {
+            const msg = modal.message!
+            setModal(null)
+            void apiCall('exclude', { id: activeRoom.id, mid: msg.id }, me)
+              .then(() => refreshActiveRoom(activeRoom.id))
+              .catch((e) => toast(e?.message || 'Gagal mengecualikan pesan'))
+          }}
+        />
+      )}
+
+      {modal?.type === 'newChat' && (
+        <NewChatSheet onClose={() => setModal(null)} onSubmit={handleCreateChat} />
+      )}
+
+      {modal?.type === 'newTask' && modal.roomId && (
+        <NewTaskSheet
+          isPrivate={modal.roomId === 'private'}
+          onClose={() => setModal(null)}
+          onSubmit={(title, due, priority) =>
+            handleCreateTask(modal.roomId!, title, due, priority)
+          }
+        />
+      )}
+
+      {modal?.type === 'daily' && (
+        <DailySheet
+          initialPrefs={defaultDailyPrefs}
+          onClose={() => setModal(null)}
+          onSave={handleSaveDaily}
+        />
+      )}
+
+      {snack && (
+        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-willow-ink px-5 py-2.5 text-[13px] font-medium text-white shadow-lg">
+          {snack}
+        </div>
+      )}
     </div>
   )
 }
