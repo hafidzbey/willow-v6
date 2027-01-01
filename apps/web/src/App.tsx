@@ -31,6 +31,7 @@ import {
   resetWillowAnalytics,
   trackWillowEvent,
 } from './lib/posthog'
+import { validateQrInput } from './lib/qrValidation'
 import { createUuid, roomUnread, todayWita } from './lib/helpers'
 import type {
   AssistantResult,
@@ -74,12 +75,21 @@ export default function App() {
     try {
       const fromUrl = new URLSearchParams(window.location.search).get('qr_login')
       if (fromUrl?.trim()) {
-        const clean = fromUrl.trim()
-        sessionStorage.setItem('willow_pending_qr', clean)
         window.history.replaceState({}, '', window.location.pathname)
-        return clean
+        const checked = validateQrInput(fromUrl)
+        if (checked.ok) {
+          sessionStorage.setItem('willow_pending_qr', checked.codeOrId)
+          return checked.codeOrId
+        }
+        return null
       }
-      return sessionStorage.getItem('willow_pending_qr')
+      const saved = sessionStorage.getItem('willow_pending_qr')
+      if (saved) {
+        const checked = validateQrInput(saved)
+        if (checked.ok) return checked.codeOrId
+        sessionStorage.removeItem('willow_pending_qr')
+      }
+      return null
     } catch {
       return null
     }

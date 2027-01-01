@@ -29,6 +29,7 @@ export function QrApproveModal({
   const [error, setError] = useState('')
   const [challenge, setChallenge] = useState<InspectedChallenge | null>(null)
   const [remainingSec, setRemainingSec] = useState(0)
+  const [confirmed, setConfirmed] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -213,6 +214,23 @@ export function QrApproveModal({
               </span>
             </div>
 
+            <label
+              htmlFor="qr-approve-confirm"
+              className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/70 p-3 text-[12px] text-amber-950"
+            >
+              <input
+                id="qr-approve-confirm"
+                type="checkbox"
+                checked={confirmed}
+                onChange={(e) => setConfirmed(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#0B7A3E]"
+              />
+              <span>
+                Saya yakin perangkat di atas adalah milik saya dan saya sendiri yang
+                memindai QR Willow ini.
+              </span>
+            </label>
+
             {error && (
               <p className="rounded-2xl bg-red-50 px-3.5 py-2 text-[12.5px] font-medium text-willow-danger">
                 {error}
@@ -230,7 +248,7 @@ export function QrApproveModal({
               </button>
               <button
                 type="button"
-                disabled={submitting || expired || challenge.status !== 'pending'}
+                disabled={submitting || expired || challenge.status !== 'pending' || !confirmed}
                 onClick={() => void handleApprove()}
                 className="cursor-pointer rounded-full bg-willow-dark py-3 text-[14px] font-semibold text-white shadow-[0_8px_20px_rgba(11,122,62,0.22)] disabled:opacity-50"
               >

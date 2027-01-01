@@ -29,4 +29,5 @@ export const WILLOW_MATRIX_EVENTS = {
   OFFICE_FILE: 'id.willow.office_file',
   DAILY_PREFS: 'id.willow.daily_prefs',
   PROFILE: 'id.willow.profile',
+  PRIVACY_PREFS: 'id.willow.privacy_prefs',
 } as const

@@ -569,6 +569,33 @@ export async function saveWillowProfileMeta(meta: {
   }
 }
 
+export async function getPrivacyPrefs(): Promise<{ privateRoomDefault: boolean }> {
+  const session = getSession()
+  if (!session) return { privateRoomDefault: true }
+  const client = await ensureClientStarted(session)
+  const ev = client.getAccountData(WILLOW_MATRIX_EVENTS.PRIVACY_PREFS as any)
+  const content = ev?.getContent()
+  if (content && typeof content === 'object' && 'privateRoomDefault' in content) {
+    return { privateRoomDefault: Boolean(content.privateRoomDefault) }
+  }
+  return { privateRoomDefault: true }
+}
+
+export async function savePrivacyPrefs(prefs: {
+  privateRoomDefault: boolean
+}): Promise<void> {
+  const session = getSession()
+  if (!session) throw new Error('Sesi berakhir, silakan masuk kembali.')
+  const client = await ensureClientStarted(session)
+  await client.setAccountData(
+    WILLOW_MATRIX_EVENTS.PRIVACY_PREFS as any,
+    {
+      privateRoomDefault: Boolean(prefs.privateRoomDefault),
+      updatedAt: Date.now(),
+    } as any
+  )
+}
+
 export async function searchMatrixUsers(term: string): Promise<DirectoryUser[]> {
   const q = term.trim()
   if (!q) return []

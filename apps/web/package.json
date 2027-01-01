@@ -14,6 +14,7 @@
     "@posthog/react": "^1.11.4",
     "@stream-io/audio-filters-web": "^0.12.3",
     "@stream-io/video-react-sdk": "^1.48.2",
+    "jsqr": "^1.4.0",
     "lucide-react": "^1.96.0",
     "matrix-js-sdk": "^45.4.0",
     "posthog-js": "^1.469.0",
