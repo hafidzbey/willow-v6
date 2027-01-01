@@ -1,0 +1,13 @@
+{
+  "name": "willow-stream-token-service",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@stream-io/node-sdk": "^0.7.0",
+    "express": "^5.1.0"
+  }
+}

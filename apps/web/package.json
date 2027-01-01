@@ -11,6 +11,8 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@stream-io/audio-filters-web": "^0.12.3",
+    "@stream-io/video-react-sdk": "^1.48.2",
     "lucide-react": "^1.96.0",
     "matrix-js-sdk": "^45.4.0",
     "react": "^19.3.1",

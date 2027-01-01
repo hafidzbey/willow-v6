@@ -1,34 +1,32 @@
-import { Briefcase, MessageCircle, Phone, Sparkles, User } from 'lucide-react'
+import { Briefcase, MessageCircle, Phone, User } from 'lucide-react'
 import type { Screen } from '../types'
 
 interface BottomNavProps {
   active: Screen
   unreadTotal?: number
-  onNavigate: (screen: 'chats' | 'work' | 'ai' | 'calls' | 'me') => void
+  onNavigate: (screen: 'chats' | 'calls' | 'work' | 'me') => void
 }
 
 export function BottomNav({ active, unreadTotal = 0, onNavigate }: BottomNavProps) {
   const items: Array<{
-    id: 'chats' | 'work' | 'ai' | 'calls' | 'me'
+    id: 'chats' | 'calls' | 'work' | 'me'
     label: string
     icon: typeof MessageCircle
     badge?: number
   }> = [
-    { id: 'chats', label: 'Chats', icon: MessageCircle, badge: unreadTotal },
-    { id: 'work', label: 'Work', icon: Briefcase },
-    { id: 'ai', label: 'AI', icon: Sparkles },
-    { id: 'calls', label: 'Calls', icon: Phone },
-    { id: 'me', label: 'Me', icon: User },
+    { id: 'chats', label: 'Chat', icon: MessageCircle, badge: unreadTotal },
+    { id: 'calls', label: 'Panggilan', icon: Phone },
+    { id: 'work', label: 'Workspace', icon: Briefcase },
+    { id: 'me', label: 'Profil', icon: User },
   ]
 
   return (
-    <nav className="grid grid-cols-5 border-t border-willow-border bg-white/95 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur">
+    <nav className="grid grid-cols-4 border-t border-willow-border bg-white/95 pb-[max(6px,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur">
       {items.map((item) => {
         const Icon = item.icon
         const isActive =
           active === item.id ||
-          (item.id === 'work' && (active === 'board' || active === 'todo')) ||
-          (item.id === 'ai' && active === 'assistant')
+          (item.id === 'work' && (active === 'board' || active === 'todo' || active === 'ai' || active === 'assistant'))
         return (
           <button
             key={item.id}

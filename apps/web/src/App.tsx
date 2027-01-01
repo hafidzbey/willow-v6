@@ -47,7 +47,7 @@ export default function App() {
   const [search, setSearch] = useState('')
   const [boardTodayOnly, setBoardTodayOnly] = useState(false)
   const [excludeFromAi, setExcludeFromAi] = useState(false)
-  const [activeCall, setActiveCall] = useState<{ name: string; kind: 'voice' | 'video' } | null>(null)
+  const [activeCall, setActiveCall] = useState<{ id: string; name: string; kind: 'voice' | 'video' } | null>(null)
 
   const [askResult, setAskResult] = useState<AssistantResult | null>(null)
   const [proposals, setProposals] = useState<TaskProposal[]>([])
@@ -440,9 +440,10 @@ export default function App() {
 
         {screen === 'calls' && me && (
           <CallsScreen
+            me={me}
             rooms={rooms}
             activeCall={activeCall}
-            onStartCall={(name, kind) => setActiveCall({ name, kind })}
+            onStartCall={(id, name, kind) => setActiveCall({ id, name, kind })}
             onEndCall={() => setActiveCall(null)}
           />
         )}
@@ -470,7 +471,7 @@ export default function App() {
             onSendMessage={handleSendMessage}
             onOpenMessageMenu={(msg) => setModal({ type: 'message', message: msg })}
             onStartCall={(kind) => {
-              setActiveCall({ name: activeRoom.name, kind })
+              setActiveCall({ id: activeRoom.id, name: activeRoom.name, kind })
               setScreen('calls')
             }}
           />

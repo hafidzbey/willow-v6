@@ -1,14 +1,18 @@
-import { Phone, PhoneOff, Video, Volume2, MicOff } from 'lucide-react'
+import { Phone, Video } from 'lucide-react'
 import type { ChatRoom } from '../types'
+import { StreamCallOverlay } from './StreamCallOverlay'
+import { STREAM_APP_ID } from '../lib/streamConfig'
 
 interface CallsScreenProps {
+  me: string
   rooms: ChatRoom[]
-  activeCall: { name: string; kind: 'voice' | 'video' } | null
-  onStartCall: (name: string, kind: 'voice' | 'video') => void
+  activeCall: { id: string; name: string; kind: 'voice' | 'video' } | null
+  onStartCall: (id: string, name: string, kind: 'voice' | 'video') => void
   onEndCall: () => void
 }
 
 export function CallsScreen({
+  me,
   rooms,
   activeCall,
   onStartCall,
@@ -16,48 +20,25 @@ export function CallsScreen({
 }: CallsScreenProps) {
   if (activeCall) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-between bg-willow-dark px-6 py-12 text-white">
-        <div className="text-center">
-          <div className="mx-auto mb-4 flex h-24 w-24 items-center justify-center rounded-full bg-white/15 text-[28px] font-bold">
-            {activeCall.name.replace(/^@/, '').slice(0, 2).toUpperCase()}
-          </div>
-          <h2 className="text-[24px] font-bold">{activeCall.name}</h2>
-          <p className="mt-1 text-[14px] text-white/80">
-            {activeCall.kind === 'video' ? 'Video Call' : 'Voice Call'} · Connecting via MatrixRTC…
-          </p>
-        </div>
-
-        <div className="flex items-center gap-6">
-          <button
-            type="button"
-            className="flex h-13 w-13 cursor-pointer items-center justify-center rounded-full bg-white/15"
-          >
-            <Volume2 className="h-6 w-6" />
-          </button>
-          <button
-            type="button"
-            className="flex h-13 w-13 cursor-pointer items-center justify-center rounded-full bg-white/15"
-          >
-            <MicOff className="h-6 w-6" />
-          </button>
-          <button
-            type="button"
-            onClick={onEndCall}
-            className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-willow-danger text-white shadow-lg"
-          >
-            <PhoneOff className="h-6 w-6" />
-          </button>
-        </div>
-      </div>
+      <StreamCallOverlay
+        me={me}
+        callId={activeCall.id}
+        callName={activeCall.name}
+        kind={activeCall.kind}
+        onEnd={onEndCall}
+      />
     )
   }
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-white">
-      <header className="px-4 pb-2 pt-3">
+      <header className="flex items-center justify-between px-4 pb-2 pt-3">
         <h1 className="text-[24px] font-extrabold tracking-[-0.03em] text-willow-ink">
-          Calls
+          Panggilan
         </h1>
+        <span className="rounded-full bg-willow-light px-2.5 py-1 text-[11px] font-semibold text-willow-dark">
+          Stream · {STREAM_APP_ID}
+        </span>
       </header>
 
       <div className="flex-1 overflow-y-auto px-3 pb-4">
@@ -79,20 +60,22 @@ export function CallsScreen({
                   <p className="truncate text-[14.5px] font-semibold text-willow-ink">
                     {r.name}
                   </p>
-                  <p className="text-[12px] text-willow-muted">MatrixRTC siap</p>
+                  <p className="text-[12px] text-willow-muted">
+                    Rekam · Transkrip · Screen Share · HLS/RTMP · SIP
+                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => onStartCall(r.name, 'voice')}
+                  onClick={() => onStartCall(r.id, r.name, 'voice')}
                   className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-willow-primary hover:bg-willow-light"
                 >
                   <Phone className="h-[18px] w-[18px]" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => onStartCall(r.name, 'video')}
+                  onClick={() => onStartCall(r.id, r.name, 'video')}
                   className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-willow-primary hover:bg-willow-light"
                 >
                   <Video className="h-[19px] w-[19px]" />
