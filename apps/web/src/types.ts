@@ -106,11 +106,15 @@ export interface ChatMessage {
   }
 }
 
-export interface MatrixDeviceInfo {
+export interface ActiveSessionInfo {
+  id: string
   deviceId: string
-  displayName: string
-  lastSeenIp?: string
-  lastSeenTs?: number
+  platform: string
+  model?: string | null
+  appVersion?: string | null
+  lastActiveAt: string
+  createdAt: string
+  isCurrent: boolean
 }
 
 export interface ChatRoom {

@@ -1,0 +1,32 @@
+{
+  "name": "@willow/database",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "generate": "prisma generate",
+    "migrate": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy",
+    "migrate:test": "node -e \"process.env.DATABASE_URL=process.env.TEST_DATABASE_URL||process.env.DATABASE_URL;require('child_process').execSync('prisma migrate deploy',{stdio:'inherit',env:process.env})\"",
+    "reset": "prisma migrate reset --force",
+    "seed": "tsx prisma/seed.ts",
+    "seed:demo": "tsx prisma/seed-demo.ts",
+    "studio": "prisma studio",
+    "lint": "eslint src --ext .ts",
+    "typecheck": "prisma generate && tsc --noEmit",
+    "build": "prisma generate && tsc -p tsconfig.json",
+    "clean": "rm -rf dist"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.17.0"
+  },
+  "devDependencies": {
+    "prisma": "^5.17.0",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.3"
+  }
+}

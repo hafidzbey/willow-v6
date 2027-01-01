@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Clock, Lock, Search, Send } from 'lucide-react'
 import { formatChatTime } from '../lib/helpers'
-import { getPrivacyPrefs } from '../lib/matrixAdapter'
+import { getPrivacyPrefs } from '../lib/willowApiAdapter'
 import type { ChatRoom } from '../types'
 
 interface AiWorkbuddyScreenProps {

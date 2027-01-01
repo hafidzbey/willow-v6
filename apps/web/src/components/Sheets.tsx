@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Globe2, Search } from 'lucide-react'
 import { EMOJI_CHOICES, todayWita } from '../lib/helpers'
-import { searchMatrixUsers, type DirectoryUser } from '../lib/matrixAdapter'
+import { searchUsers, type DirectoryUser } from '../lib/willowApiAdapter'
 import type { ChatMessage, DailyPrefs, RoomKind, TaskPriority } from '../types'
 
 interface SheetBackdropProps {
@@ -133,7 +133,7 @@ export function NewChatSheet({ onClose, onSubmit }: NewChatSheetProps) {
     let active = true
     setSearching(true)
     const timer = window.setTimeout(() => {
-      searchMatrixUsers(q)
+      searchUsers(q)
         .then((users) => {
           if (active) setDirectoryUsers(users)
         })
@@ -194,11 +194,11 @@ export function NewChatSheet({ onClose, onSubmit }: NewChatSheetProps) {
               className="w-full rounded-full border border-willow-border bg-white py-2 pl-9 pr-3 text-[13.5px] text-willow-ink outline-none focus:border-willow-primary"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari pengguna seluruh dunia (@nama / server)"
+              placeholder="Cari nama atau @username pengguna Willow"
             />
           </div>
           {searching && (
-            <p className="px-2 pt-2 text-[11.5px] text-willow-muted">Mencari direktori global…</p>
+            <p className="px-2 pt-2 text-[11.5px] text-willow-muted">Mencari direktori pengguna…</p>
           )}
           {!searching && directoryUsers.length > 0 && (
             <div className="mt-2 max-h-40 space-y-1 overflow-y-auto">
@@ -206,15 +206,15 @@ export function NewChatSheet({ onClose, onSubmit }: NewChatSheetProps) {
                 <button
                   key={u.userId}
                   type="button"
-                  onClick={() => appendMember(u.userId)}
+                  onClick={() => appendMember(u.username || u.userId)}
                   className="flex w-full cursor-pointer items-center justify-between rounded-xl bg-white px-3 py-2 text-left text-[12.5px] hover:bg-willow-light"
                 >
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-willow-ink">
-                      {u.displayName || u.userId}
+                      {u.displayName || u.username || u.userId}
                     </p>
                     <p className="truncate font-mono text-[11px] text-willow-muted">
-                      {u.userId}
+                      {u.username ? `@${u.username}` : u.userId.slice(0, 8)}
                     </p>
                   </div>
                   <span className="shrink-0 rounded-full bg-willow-light px-2 py-0.5 text-[10.5px] font-bold text-willow-dark">
@@ -226,7 +226,7 @@ export function NewChatSheet({ onClose, onSubmit }: NewChatSheetProps) {
           )}
           <p className="mt-1.5 flex items-center gap-1 px-1 text-[11px] text-willow-muted">
             <Globe2 className="h-3 w-3 text-willow-primary" />
-            <span>Mendukung ID lintas server Matrix (mis: @user:matrix.org)</span>
+            <span>Cari pengguna Willow berdasarkan nama atau username</span>
           </p>
         </div>
 
@@ -240,7 +240,7 @@ export function NewChatSheet({ onClose, onSubmit }: NewChatSheetProps) {
           className="w-full rounded-[14px] border border-[#d5e2da] bg-white px-3.5 py-3 text-[15px] text-willow-ink outline-none focus:border-willow-primary"
           value={members}
           onChange={(e) => setMembers(e.target.value)}
-          placeholder="Username / ID Matrix (mis: rio, @user:matrix.org)"
+          placeholder="Username atau ID pengguna (mis: rio, anna)"
           required
         />
         <button

@@ -1,4 +1,4 @@
-import { matrixApiCall } from './matrixAdapter'
+import { willowApiCall, WillowApiError } from './willowApiAdapter'
 
 export class UnauthorizedError extends Error {
   constructor(message = 'Sesi berakhir, silakan masuk kembali') {
@@ -16,12 +16,13 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 export async function apiCall<T = unknown>(
   op: string,
   data: Record<string, unknown> = {},
-  actor?: string | null
+  _actor?: string | null
 ): Promise<T> {
   try {
-    return await matrixApiCall<T>(op, data, actor)
-  } catch (err: any) {
-    if (err?.status === 401 && op !== 'me' && op !== 'login' && op !== 'register') {
+    return await willowApiCall<T>(op, data)
+  } catch (err: unknown) {
+    const status = err instanceof WillowApiError ? err.status : undefined
+    if (status === 401 && op !== 'me' && op !== 'logout') {
       if (unauthorizedHandler) unauthorizedHandler()
       throw new UnauthorizedError()
     }

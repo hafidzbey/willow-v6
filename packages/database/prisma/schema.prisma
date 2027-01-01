@@ -1,0 +1,1319 @@
+// Willow — PostgreSQL schema (§37).
+// Conventions and index rationale: docs/DATABASE.md
+// Rule: relational structure wherever appropriate. JSON blobs are not a schema.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  // Extensions are created by the baseline migration's own SQL rather than declared here.
+  //
+  // Declaring them under `postgresqlExtensions` as well makes `migrate diff` report permanent
+  // drift: Prisma tracks declared extensions separately from hand-written CREATE EXTENSION, so
+  // the two never agree and the CI gate goes red on every run. One source, and it is the
+  // migration that actually executes.
+  //
+  // pgvector is added in Phase 6 alongside the embeddings table (see prisma/phase6/).
+}
+
+// ─────────────────────────────────────────────────────────────
+// Identity
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id          String  @id @default(uuid()) @db.Uuid
+  displayName String  @map("display_name") @db.VarChar(64)
+  username    String? @unique @db.Citext
+  photoUrl    String? @map("photo_url") @db.Text
+  bio         String? @db.VarChar(160)
+  timezone    String  @default("Asia/Jakarta") @db.VarChar(64)
+  language    String  @default("en") @db.VarChar(8)
+
+  lastSeenAt DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  isOnline   Boolean   @default(false) @map("is_online")
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  privacy              UserPrivacySettings?
+  phone                UserPhone?
+  matchConsents        ContactMatchConsent[]
+  orgMemberships       OrganizationMember[]
+  workspaceMemberships WorkspaceMember[]
+  guestGrants          Guest[]                @relation("GuestUser")
+  platformRole         PlatformAdministrator?
+  devices              Device[]
+  sessions             Session[]
+  contactsOwned        Contact[]              @relation("ContactOwner")
+  contactOf            Contact[]              @relation("ContactMatch")
+  blocksMade           BlockedUser[]          @relation("Blocker")
+  blocksReceived       BlockedUser[]          @relation("Blocked")
+  memberships          ConversationMember[]
+  messages             Message[]
+  receipts             MessageReceipt[]
+  reactions            MessageReaction[]
+  mentions             MessageMention[]
+  groupMemberships     GroupMember[]
+  invitesCreated       GroupInvite[]
+  filesUploaded        File[]
+  tasksCreated         Task[]                 @relation("TaskCreator")
+  taskAssignments      TaskAssignee[]
+  taskComments         TaskComment[]
+  remindersCreated     Reminder[]             @relation("ReminderCreator")
+  remindersReceived    Reminder[]             @relation("ReminderTarget")
+  notifications        Notification[]
+  notificationSetting  NotificationSetting[]
+  aiUsage              AiUsageLedger[]
+  auditLogs            AuditLog[]
+  reportsFiled         Report[]               @relation("ReportReporter")
+  reportsAbout         Report[]               @relation("ReportSubject")
+
+  @@index([lastSeenAt])
+  @@map("users")
+}
+
+enum Visibility {
+  EVERYONE
+  CONTACTS
+  NOBODY
+}
+
+model UserPrivacySettings {
+  userId                 String     @id @map("user_id") @db.Uuid
+  lastSeenVisibility     Visibility @default(CONTACTS) @map("last_seen_visibility")
+  photoVisibility        Visibility @default(EVERYONE) @map("photo_visibility")
+  readReceiptsEnabled    Boolean    @default(true) @map("read_receipts_enabled")
+  discoverableByContacts Boolean    @default(true) @map("discoverable_by_contacts")
+  updatedAt              DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_privacy_settings")
+}
+
+enum Platform {
+  ios
+  android
+  web
+}
+
+/// One row per installation. The push token lives here, which is what makes the system
+/// multiple-device-ready by construction rather than by later refactor (§3).
+model Device {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  installationId String   @map("installation_id") @db.Uuid
+  platform       Platform
+  model          String?  @db.VarChar(120)
+  osVersion      String?  @map("os_version") @db.VarChar(40)
+  appVersion     String?  @map("app_version") @db.VarChar(40)
+  pushToken      String?  @map("push_token") @db.VarChar(512)
+  lastActiveAt   DateTime @default(now()) @map("last_active_at") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessions Session[]
+
+  @@unique([userId, installationId])
+  @@index([pushToken])
+  @@map("devices")
+}
+
+/// Per-device session. Refresh tokens rotate; presenting a rotated token revokes the chain.
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  deviceId         String    @map("device_id") @db.Uuid
+  /// SHA-256 of the opaque refresh token. The token itself is never stored.
+  refreshTokenHash String    @unique @map("refresh_token_hash") @db.Char(64)
+  /// Set when this session's token has been rotated into a successor.
+  rotatedToId      String?   @map("rotated_to_id") @db.Uuid
+  ip               String?   @db.VarChar(45)
+  userAgent        String?   @map("user_agent") @db.VarChar(400)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(3)
+  lastActiveAt     DateTime  @default(now()) @map("last_active_at") @db.Timestamptz(3)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// Hashed, attempt-counted, hard-deleted on use or expiry (§78). Codes are never logged.
+model OtpCode {
+  id         String    @id @default(uuid()) @db.Uuid
+  /// Opaque handle returned to the client so the raw phone number never round-trips.
+  token      String    @unique @db.VarChar(64)
+  phoneE164  String    @map("phone_e164") @db.VarChar(20)
+  codeHash   String    @map("code_hash") @db.Char(64)
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([phoneE164, createdAt])
+  @@index([expiresAt])
+  @@map("otp_codes")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Social graph
+// ─────────────────────────────────────────────────────────────
+
+model Contact {
+  id            String   @id @default(uuid()) @db.Uuid
+  ownerId       String   @map("owner_id") @db.Uuid
+  /// Peppered hash of the contact's number as it appeared in the owner's address book.
+  phoneHash     String   @map("phone_hash") @db.Char(64)
+  /// Resolved when a user with this phoneHash exists. Null means "not on Willow yet".
+  matchedUserId String?  @map("matched_user_id") @db.Uuid
+  localName     String?  @map("local_name") @db.VarChar(120)
+  syncedAt      DateTime @default(now()) @map("synced_at") @db.Timestamptz(3)
+
+  owner       User  @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  matchedUser User? @relation("ContactMatch", fields: [matchedUserId], references: [id], onDelete: SetNull)
+
+  @@unique([ownerId, phoneHash])
+  @@index([matchedUserId])
+  @@map("contacts")
+}
+
+model BlockedUser {
+  id        String   @id @default(uuid()) @db.Uuid
+  blockerId String   @map("blocker_id") @db.Uuid
+  blockedId String   @map("blocked_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("blocked_users")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Conversations and messages
+// ─────────────────────────────────────────────────────────────
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum ConversationScope {
+  PERSONAL
+  ORGANIZATION
+}
+
+enum PrivacyMode {
+  /// AI is off. Personal chats and Private Rooms. Never described as end-to-end encrypted.
+  PRIVATE_ROOM
+  /// Server may process content for AI, subject to consent (ADR-0004).
+  AI_WORKSPACE
+}
+
+model Conversation {
+  id   String           @id @default(uuid()) @db.Uuid
+  type ConversationType
+
+  /// ADR-0002. The pairing of scope with organization_id and workspace_id is enforced by a
+  /// database CHECK constraint, not only in application code — see the M1 migration.
+  scope          ConversationScope @default(PERSONAL)
+  organizationId String?           @map("organization_id") @db.Uuid
+  workspaceId    String?           @map("workspace_id") @db.Uuid
+
+  /// ADR-0004. A PERSONAL conversation may never be AI_WORKSPACE in closed beta; enforced by
+  /// a second CHECK constraint.
+  privacyMode PrivacyMode @default(PRIVATE_ROOM) @map("privacy_mode")
+
+  /// Monotonic per-conversation counter. Allocated in the same transaction as the message
+  /// insert and used as the sort key for the entire messaging system (§39).
+  lastSeq       Int       @default(0) @map("last_seq")
+  lastMessageAt DateTime? @map("last_message_at") @db.Timestamptz(3)
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  group        Group?
+  members      ConversationMember[]
+  messages     Message[]
+  events       ConversationEvent[]
+  aiConsents   AiProcessingConsent[]
+  aiJobs       AiJob[]
+  aiArtifacts  AiArtifact[]
+  memoryCursor MemoryProcessorCursor?
+  tasks        Task[]
+  reports      Report[]
+
+  @@index([lastMessageAt(sort: Desc)])
+  @@index([organizationId, lastMessageAt(sort: Desc)])
+  @@index([workspaceId, lastMessageAt(sort: Desc)])
+  @@map("conversations")
+}
+
+/// Every authorization check in the product joins this table (§46).
+model ConversationMember {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  /// Highest seq this member has read. Drives unread counts without scanning receipts.
+  lastReadSeq    Int       @default(0) @map("last_read_seq")
+  mutedUntil     DateTime? @map("muted_until") @db.Timestamptz(3)
+  pinnedAt       DateTime? @map("pinned_at") @db.Timestamptz(3)
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+  joinedAt       DateTime  @default(now()) @map("joined_at") @db.Timestamptz(3)
+  leftAt         DateTime? @map("left_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId, leftAt])
+  @@map("conversation_members")
+}
+
+/// Who excluded a message from AI memory. Determines who may reverse it.
+enum ExclusionRole {
+  /// The message's own author, protecting their own content.
+  AUTHOR
+  /// A workspace administrator, as a governance action.
+  ADMIN
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  DOCUMENT
+  VOICE
+  SYSTEM
+  AI
+}
+
+model Message {
+  id             String @id @default(uuid()) @db.Uuid
+  conversationId String @map("conversation_id") @db.Uuid
+
+  /// Server-assigned sort key. Clients never sort by timestamp (§39).
+  seq Int
+
+  /// Client-generated idempotency key. The unique constraint below is what makes a retried
+  /// send return the original message instead of duplicating it (§77).
+  clientMessageId String @map("client_message_id") @db.Uuid
+
+  /// Null for SYSTEM and AI messages, which have no human sender.
+  senderId String?     @map("sender_id") @db.Uuid
+  type     MessageType @default(TEXT)
+  body     String?     @db.Text
+
+  replyToId String? @map("reply_to_id") @db.Uuid
+
+  /// §6.3 P0 — exclusion from AI memory.
+  ///
+  /// Enforced by removing the message from the context *before* it is built, not by filtering
+  /// it out of the answer afterwards: an excluded message must never reach a model at all.
+  ///
+  /// `excludedByRole` records the authority the exclusion was made under, because reversal is
+  /// not symmetric — an author cannot undo a governance exclusion made by an administrator.
+  excludedFromAi Boolean        @default(false) @map("excluded_from_ai")
+  excludedById   String?        @map("excluded_by_id") @db.Uuid
+  excludedByRole ExclusionRole? @map("excluded_by_role")
+  excludedAt     DateTime?      @map("excluded_at") @db.Timestamptz(3)
+
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User?               @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  replyTo      Message?            @relation("MessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]           @relation("MessageReply")
+  receipts     MessageReceipt[]
+  reactions    MessageReaction[]
+  mentions     MessageMention[]
+  attachments  MessageAttachment[]
+  edits        MessageEdit[]
+  tombstone    MessageTombstone?
+  aiSources    AiArtifactSource[]
+  tasks        Task[]
+  reminders    Reminder[]
+
+  @@unique([conversationId, seq])
+  @@unique([conversationId, clientMessageId])
+  @@index([conversationId, seq(sort: Desc)])
+  @@index([senderId, createdAt(sort: Desc)])
+  @@map("messages")
+}
+
+enum ReceiptStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+/// One row per (message, user). Status is monotonic — it may only move forward (§5).
+model MessageReceipt {
+  id        String        @id @default(uuid()) @db.Uuid
+  messageId String        @map("message_id") @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  status    ReceiptStatus @default(SENT)
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, status])
+  @@map("message_receipts")
+}
+
+model MessageReaction {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @map("message_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  emoji     String   @db.VarChar(16)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@map("message_reactions")
+}
+
+model MessageMention {
+  id        String @id @default(uuid()) @db.Uuid
+  messageId String @map("message_id") @db.Uuid
+  userId    String @map("user_id") @db.Uuid
+  /// Character offsets so clients can render the mention without re-parsing the body.
+  offset    Int
+  length    Int
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, offset])
+  @@index([userId])
+  @@map("message_mentions")
+}
+
+model MessageAttachment {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @map("message_id") @db.Uuid
+  fileId    String   @map("file_id") @db.Uuid
+  position  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  file    File    @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@unique([messageId, position])
+  @@index([fileId])
+  @@map("message_attachments")
+}
+
+/// Edit history is kept rather than overwritten, so an edited message stays auditable (§82).
+model MessageEdit {
+  id           String   @id @default(uuid()) @db.Uuid
+  messageId    String   @map("message_id") @db.Uuid
+  previousBody String   @map("previous_body") @db.Text
+  editedAt     DateTime @default(now()) @map("edited_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, editedAt])
+  @@map("message_edits")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Groups
+// ─────────────────────────────────────────────────────────────
+
+/// A group *is* a conversation (1:1 extension), so all messaging code stays type-agnostic.
+model Group {
+  id             String  @id @default(uuid()) @db.Uuid
+  conversationId String  @unique @map("conversation_id") @db.Uuid
+  name           String  @db.VarChar(120)
+  description    String? @db.VarChar(500)
+  photoUrl       String? @map("photo_url") @db.Text
+  createdById    String  @map("created_by_id") @db.Uuid
+
+  /// When true, only OWNER/ADMIN may post — used for announcement groups.
+  onlyAdminsCanPost Boolean @default(false) @map("only_admins_can_post")
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  conversation Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  members      GroupMember[]
+  invites      GroupInvite[]
+
+  @@map("groups")
+}
+
+enum GroupRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+model GroupMember {
+  id       String    @id @default(uuid()) @db.Uuid
+  groupId  String    @map("group_id") @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  role     GroupRole @default(MEMBER)
+  joinedAt DateTime  @default(now()) @map("joined_at") @db.Timestamptz(3)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+  @@map("group_members")
+}
+
+model GroupInvite {
+  id          String    @id @default(uuid()) @db.Uuid
+  groupId     String    @map("group_id") @db.Uuid
+  code        String    @unique @db.VarChar(32)
+  createdById String    @map("created_by_id") @db.Uuid
+  maxUses     Int?      @map("max_uses")
+  useCount    Int       @default(0) @map("use_count")
+  expiresAt   DateTime? @map("expires_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  group     Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdBy User  @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([groupId, revokedAt])
+  @@map("group_invites")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Files and calls
+// ─────────────────────────────────────────────────────────────
+
+enum ProcessingStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+/// One row per stored object. Separate from attachments so a file can be forwarded to another
+/// conversation without re-uploading the bytes.
+model File {
+  id            String           @id @default(uuid()) @db.Uuid
+  uploaderId    String           @map("uploader_id") @db.Uuid
+  bucketKey     String           @unique @map("bucket_key") @db.VarChar(512)
+  fileName      String           @map("file_name") @db.VarChar(255)
+  mimeType      String           @map("mime_type") @db.VarChar(160)
+  sizeBytes     BigInt           @map("size_bytes")
+  checksum      String           @db.Char(64)
+  width         Int?
+  height        Int?
+  durationMs    Int?             @map("duration_ms")
+  status        ProcessingStatus @default(PENDING)
+  /// Extracted text for documents, populated in Phase 7. Null until parsed.
+  extractedText String?          @map("extracted_text") @db.Text
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  uploader    User                @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  attachments MessageAttachment[]
+
+  @@index([uploaderId, createdAt(sort: Desc)])
+  @@index([checksum])
+  @@map("files")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Work — tasks and reminders
+// ─────────────────────────────────────────────────────────────
+
+enum TaskStatus {
+  OPEN
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+}
+
+model Task {
+  id              String       @id @default(uuid()) @db.Uuid
+  conversationId  String       @map("conversation_id") @db.Uuid
+  /// The spine of "message → task" (§14). A task from a conversation always remembers where
+  /// it came from, which is what lets the UI jump back to the original discussion.
+  sourceMessageId String?      @map("source_message_id") @db.Uuid
+  createdById     String       @map("created_by_id") @db.Uuid
+  title           String       @db.VarChar(300)
+  notes           String?      @db.Text
+  status          TaskStatus   @default(OPEN)
+  priority        TaskPriority @default(NORMAL)
+  dueAt           DateTime?    @map("due_at") @db.Timestamptz(3)
+  completedAt     DateTime?    @map("completed_at") @db.Timestamptz(3)
+
+  /// True when Willow proposed this task rather than a person typing it (§15).
+  /// AI proposes; a human commits — so a suggested task is not an accepted one.
+  aiSuggested Boolean   @default(false) @map("ai_suggested")
+  acceptedAt  DateTime? @map("accepted_at") @db.Timestamptz(3)
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  conversation  Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sourceMessage Message?       @relation(fields: [sourceMessageId], references: [id], onDelete: SetNull)
+  createdBy     User           @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  assignees     TaskAssignee[]
+  comments      TaskComment[]
+
+  @@index([conversationId, status])
+  @@index([dueAt])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  id         String   @id @default(uuid()) @db.Uuid
+  taskId     String   @map("task_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(3)
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, userId])
+  @@index([userId])
+  @@map("task_assignees")
+}
+
+model TaskComment {
+  id        String   @id @default(uuid()) @db.Uuid
+  taskId    String   @map("task_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  body      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+enum ReminderStatus {
+  PENDING
+  SENT
+  CANCELLED
+  FAILED
+}
+
+/// §17 permission model: creating a reminder for someone else requires shared membership,
+/// and the target can always see who set it. Reminders are never silent.
+model Reminder {
+  id              String         @id @default(uuid()) @db.Uuid
+  createdById     String         @map("created_by_id") @db.Uuid
+  targetUserId    String         @map("target_user_id") @db.Uuid
+  conversationId  String?        @map("conversation_id") @db.Uuid
+  sourceMessageId String?        @map("source_message_id") @db.Uuid
+  body            String         @db.VarChar(500)
+  remindAt        DateTime       @map("remind_at") @db.Timestamptz(3)
+  status          ReminderStatus @default(PENDING)
+  sentAt          DateTime?      @map("sent_at") @db.Timestamptz(3)
+  failureReason   String?        @map("failure_reason") @db.VarChar(300)
+
+  /// Guards against double delivery when the scheduler retries (§77).
+  ///
+  /// Scoped to its creator rather than global. A globally unique key means one client's key can
+  /// collide with another's, and the lookup then hands the second caller the first caller's
+  /// reminder — body, schedule and author included. A retry is a property of the client that
+  /// retried, so the key belongs to that client and not to the table.
+  idempotencyKey String @map("idempotency_key") @db.VarChar(128)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy     User     @relation("ReminderCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  targetUser    User     @relation("ReminderTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+  sourceMessage Message? @relation(fields: [sourceMessageId], references: [id], onDelete: SetNull)
+
+  @@unique([createdById, idempotencyKey])
+  @@index([status, remindAt])
+  @@index([targetUserId, remindAt])
+  @@map("reminders")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Notifications
+// ─────────────────────────────────────────────────────────────
+
+enum NotificationType {
+  MESSAGE
+  MENTION
+  TASK_ASSIGNED
+  REMINDER
+  CALL
+  GROUP_INVITE
+}
+
+model Notification {
+  id         String           @id @default(uuid()) @db.Uuid
+  userId     String           @map("user_id") @db.Uuid
+  type       NotificationType
+  title      String           @db.VarChar(200)
+  body       String           @db.VarChar(500)
+  /// Deep-link target, e.g. conversation + seq. Small and structured, not a payload dump.
+  entityType String?          @map("entity_type") @db.VarChar(40)
+  entityId   String?          @map("entity_id") @db.Uuid
+  readAt     DateTime?        @map("read_at") @db.Timestamptz(3)
+  sentAt     DateTime?        @map("sent_at") @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model NotificationSetting {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  /// Null means the user-wide default; a value scopes the setting to one conversation.
+  conversationId  String?  @map("conversation_id") @db.Uuid
+  messagesEnabled Boolean  @default(true) @map("messages_enabled")
+  mentionsEnabled Boolean  @default(true) @map("mentions_enabled")
+  tasksEnabled    Boolean  @default(true) @map("tasks_enabled")
+  callsEnabled    Boolean  @default(true) @map("calls_enabled")
+  /// Local-time quiet hours, minutes from midnight. Null disables the window.
+  quietFromMinute Int?     @map("quiet_from_minute")
+  quietToMinute   Int?     @map("quiet_to_minute")
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, conversationId])
+  @@map("notification_settings")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Audit (§82)
+// ─────────────────────────────────────────────────────────────
+
+/// Append-only. Never user-deletable; retained one year (§78).
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @map("actor_id") @db.Uuid
+  action      String   @db.VarChar(80)
+  subjectType String   @map("subject_type") @db.VarChar(40)
+  subjectId   String?  @map("subject_id") @db.Uuid
+  ip          String?  @db.VarChar(45)
+  /// Small structured detail only — never a request body dump, never message content.
+  metadata    Json?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt(sort: Desc)])
+  @@index([subjectType, subjectId])
+  @@map("audit_logs")
+}
+
+// ═════════════════════════════════════════════════════════════
+// M1 — Tenancy (ADR-0002)
+//
+// organization → workspace → conversation, plus scope PERSONAL for conversations that
+// belong to no organization. Every tenant-owned row carries organization_id (§11.2).
+//
+// Deviation recorded: §11.2 lists `organization_roles` and `workspace_roles` as tables.
+// Roles are modelled as enums on the membership row instead — the six roles in §6.10 are
+// fixed for closed beta, and a lookup table of six constant values buys nothing while making
+// every authorization query a join. Revisit if custom roles are ever required.
+// ═════════════════════════════════════════════════════════════
+
+// Roles are split by the scope they govern. A single combined enum would let a workspace role
+// be written into an organization column, and would put the platform support role inside tenant
+// data — which is exactly what it must never be.
+enum OrganizationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum WorkspaceRole {
+  ADMIN
+  MEMBER
+  GUEST
+}
+
+/// Platform staff. Deliberately NOT an organization role: a support operator is not a member of
+/// any tenant, and storing them as one would make them appear in directories, member counts and
+/// billing (§13.2 moderator privilege abuse).
+enum PlatformRole {
+  SUPPORT_OPERATOR
+  PLATFORM_ADMIN
+}
+
+/// Platform-level staff access, held outside tenant data.
+///
+/// Every use is expected to be justified and audited. This table grants the *ability* to act;
+/// `audit_events` records that it was used.
+model PlatformAdministrator {
+  id        String       @id @default(uuid()) @db.Uuid
+  userId    String       @unique @map("user_id") @db.Uuid
+  role      PlatformRole
+  grantedAt DateTime     @default(now()) @map("granted_at") @db.Timestamptz(3)
+  revokedAt DateTime?    @map("revoked_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([role, revokedAt])
+  @@map("platform_administrators")
+}
+
+model Organization {
+  id          String  @id @default(uuid()) @db.Uuid
+  name        String  @db.VarChar(160)
+  slug        String  @unique @db.Citext
+  description String? @db.VarChar(500)
+  photoUrl    String? @map("photo_url") @db.Text
+  createdById String  @map("created_by_id") @db.Uuid
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  members       OrganizationMember[]
+  invitations   OrganizationInvitation[]
+  workspaces    Workspace[]
+  guests        Guest[]
+  conversations Conversation[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  role           OrganizationRole @default(MEMBER)
+  joinedAt       DateTime         @default(now()) @map("joined_at") @db.Timestamptz(3)
+  /// Membership interval. A removed member's row is retained for audit, not deleted.
+  removedAt      DateTime?        @map("removed_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId, removedAt])
+  @@map("organization_members")
+}
+
+model OrganizationInvitation {
+  id              String           @id @default(uuid()) @db.Uuid
+  organizationId  String           @map("organization_id") @db.Uuid
+  code            String           @unique @db.VarChar(32)
+  role            OrganizationRole @default(MEMBER)
+  /// Optional targeting by contact digest, so an invite can be bound to one number without
+  /// the server ever holding that number (ADR-0005).
+  phoneLookupHash String?          @map("phone_lookup_hash") @db.Char(64)
+  createdById     String           @map("created_by_id") @db.Uuid
+  maxUses         Int?             @map("max_uses")
+  useCount        Int              @default(0) @map("use_count")
+  expiresAt       DateTime?        @map("expires_at") @db.Timestamptz(3)
+  revokedAt       DateTime?        @map("revoked_at") @db.Timestamptz(3)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, revokedAt])
+  @@map("organization_invitations")
+}
+
+model Workspace {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  name           String  @db.VarChar(160)
+  description    String? @db.VarChar(500)
+  createdById    String  @map("created_by_id") @db.Uuid
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  organization  Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  policy        WorkspacePolicy?
+  members       WorkspaceMember[]
+  guests        Guest[]
+  conversations Conversation[]
+
+  @@index([organizationId, deletedAt])
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String        @id @default(uuid()) @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  role        WorkspaceRole @default(MEMBER)
+  joinedAt    DateTime      @default(now()) @map("joined_at") @db.Timestamptz(3)
+  removedAt   DateTime?     @map("removed_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId, removedAt])
+  @@map("workspace_members")
+}
+
+model WorkspacePolicy {
+  workspaceId         String   @id @map("workspace_id") @db.Uuid
+  /// Administrator kill switch for AI in this workspace (§6.3 P0, D-04).
+  aiEnabled           Boolean  @default(false) @map("ai_enabled")
+  onlyAdminsCanPost   Boolean  @default(false) @map("only_admins_can_post")
+  readReceiptsEnabled Boolean  @default(true) @map("read_receipts_enabled")
+  /// Guests see no pre-join history unless this is granted (§6.3 P0, D-07).
+  guestsSeeHistory    Boolean  @default(false) @map("guests_see_history")
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("workspace_policies")
+}
+
+/// A guest participates in named workspaces without seeing the wider organization (§6.3, §11.2).
+model Guest {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  workspaceId    String    @map("workspace_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  invitedById    String    @map("invited_by_id") @db.Uuid
+  /// When set, the guest may read history from this sequence onward. Null means no pre-join
+  /// history at all, which is the default.
+  historyFromSeq Int?      @map("history_from_seq")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user         User         @relation("GuestUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId, revokedAt])
+  @@map("guests")
+}
+
+// ═════════════════════════════════════════════════════════════
+// M2 — Identity hardening (ADR-0005)
+// ═════════════════════════════════════════════════════════════
+
+enum PhoneVerificationState {
+  PENDING
+  VERIFIED
+}
+
+/// The phone number, separated from `users` and encrypted at application level.
+///
+/// `phoneCiphertext` is AES-256-GCM; `iv` and `authTag` are stored alongside because GCM needs
+/// both to decrypt, and `encryptionKeyVersion` allows key rotation without a flag day.
+///
+/// `lookupHash` is HMAC-SHA256 over the domain-separated, E.164-normalised number. It is the
+/// only column ever used for matching — the ciphertext is never searched.
+model UserPhone {
+  id     String @id @default(uuid()) @db.Uuid
+  userId String @unique @map("user_id") @db.Uuid
+
+  phoneCiphertext      String @map("phone_ciphertext") @db.Text
+  phoneIv              String @map("phone_iv") @db.VarChar(32)
+  phoneAuthTag         String @map("phone_auth_tag") @db.VarChar(32)
+  encryptionKeyVersion Int    @default(1) @map("encryption_key_version")
+
+  lookupHash       String @unique @map("lookup_hash") @db.Char(64)
+  lookupKeyVersion Int    @default(1) @map("lookup_key_version")
+
+  verificationState PhoneVerificationState @default(PENDING) @map("verification_state")
+  verifiedAt        DateTime?              @map("verified_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([lookupKeyVersion])
+  @@map("user_phones")
+}
+
+enum ConsentScope {
+  CONTACT_DISCOVERY
+}
+
+/// Consent is versioned. Changing the policy text invalidates prior consent and re-prompts.
+model ContactMatchConsent {
+  id            String       @id @default(uuid()) @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  scope         ConsentScope @default(CONTACT_DISCOVERY)
+  policyVersion String       @map("policy_version") @db.VarChar(32)
+  grantedAt     DateTime     @default(now()) @map("granted_at") @db.Timestamptz(3)
+  revokedAt     DateTime?    @map("revoked_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, scope, revokedAt])
+  @@map("contact_match_consents")
+}
+
+// ═════════════════════════════════════════════════════════════
+// M3 — Messaging additions (ADR-0003)
+// ═════════════════════════════════════════════════════════════
+
+/// Deletion for everyone removes the body but retains the audit metadata §6.2 requires,
+/// without retaining the prohibited content itself.
+model MessageTombstone {
+  id          String   @id @default(uuid()) @db.Uuid
+  messageId   String   @unique @map("message_id") @db.Uuid
+  deletedById String   @map("deleted_by_id") @db.Uuid
+  reason      String?  @db.VarChar(120)
+  deletedAt   DateTime @default(now()) @map("deleted_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@map("message_tombstones")
+}
+
+enum ConversationEventKind {
+  MEMBER_JOINED
+  MEMBER_REMOVED
+  MEMBER_LEFT
+  ROLE_CHANGED
+  POLICY_CHANGED
+  PRIVACY_MODE_CHANGED
+  CREATED
+}
+
+/// Membership and policy history, ordered on the same sequence as messages so a client
+/// replaying a gap sees joins, removals and policy changes in the right place.
+model ConversationEvent {
+  id             String                @id @default(uuid()) @db.Uuid
+  conversationId String                @map("conversation_id") @db.Uuid
+  seq            Int
+  kind           ConversationEventKind
+  actorId        String?               @map("actor_id") @db.Uuid
+  subjectUserId  String?               @map("subject_user_id") @db.Uuid
+  metadata       Json?
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, seq])
+  @@index([conversationId, seq(sort: Desc)])
+  @@map("conversation_events")
+}
+
+enum OutboxStatus {
+  PENDING
+  PUBLISHED
+  FAILED
+}
+
+/// Transactional outbox (ADR-0003).
+///
+/// Written in the same transaction as the domain change. A publisher reads this table and
+/// emits to the realtime gateway and the notification queue. This is the ONLY path from a
+/// committed write to a realtime event.
+model TransactionalOutbox {
+  id              String       @id @default(uuid()) @db.Uuid
+  eventType       String       @map("event_type") @db.VarChar(64)
+  schemaVersion   Int          @default(1) @map("schema_version")
+  /// Fan-out key: subscribers are addressed by conversation.
+  conversationId  String?      @map("conversation_id") @db.Uuid
+  conversationSeq Int?         @map("conversation_seq")
+  organizationId  String?      @map("organization_id") @db.Uuid
+  /// Identifiers and non-restricted fields only. Never message bodies (§13.3).
+  payload         Json
+  status          OutboxStatus @default(PENDING)
+  attempts        Int          @default(0)
+  lastError       String?      @map("last_error") @db.VarChar(400)
+  availableAt     DateTime     @default(now()) @map("available_at") @db.Timestamptz(3)
+  publishedAt     DateTime?    @map("published_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, availableAt])
+  @@index([conversationId, conversationSeq])
+  @@map("transactional_outbox")
+}
+
+// ═════════════════════════════════════════════════════════════
+// M4 (partial) — AI governance (ADR-0004)
+// ═════════════════════════════════════════════════════════════
+
+/// Per-conversation AI processing consent, versioned by policy text (§6.3 P0).
+/// A database constraint prevents any row referencing a PERSONAL conversation (ADR-0002).
+model AiProcessingConsent {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  policyVersion  String    @map("policy_version") @db.VarChar(32)
+  grantedAt      DateTime  @default(now()) @map("granted_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId, policyVersion])
+  @@index([conversationId, revokedAt])
+  @@map("ai_processing_consents")
+}
+
+enum AiJobKind {
+  CATCH_UP
+  ASK
+  EXTRACT
+  EMBED
+}
+
+enum AiJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model AiJob {
+  id             String      @id @default(uuid()) @db.Uuid
+  conversationId String      @map("conversation_id") @db.Uuid
+  requestedById  String      @map("requested_by_id") @db.Uuid
+  kind           AiJobKind
+  status         AiJobStatus @default(QUEUED)
+  /// Guards against a retried request producing a second summary (§12.1).
+  idempotencyKey String      @unique @map("idempotency_key") @db.VarChar(128)
+  fromSeq        Int?        @map("from_seq")
+  toSeq          Int?        @map("to_seq")
+  errorCode      String?     @map("error_code") @db.VarChar(80)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt    DateTime?   @map("completed_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  artifact     AiArtifact?
+
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@map("ai_jobs")
+}
+
+enum AiArtifactKind {
+  SUMMARY
+  ANSWER
+  EXTRACTION
+}
+
+/// A generated output plus the metadata that makes it auditable: schema version, prompt
+/// version, and whether it was grounded at all (§6.4 P0).
+model AiArtifact {
+  id             String         @id @default(uuid()) @db.Uuid
+  jobId          String         @unique @map("job_id") @db.Uuid
+  conversationId String         @map("conversation_id") @db.Uuid
+  kind           AiArtifactKind
+  /// Versioned JSON matching packages/ai_schemas (§25 operating rules).
+  body           Json
+  schemaVersion  String         @map("schema_version") @db.VarChar(16)
+  promptVersion  String         @map("prompt_version") @db.VarChar(32)
+  /// False when retrieval found nothing above the similarity floor — the "not enough
+  /// evidence" path (§6.4 P0, D-15).
+  grounded       Boolean        @default(true)
+  fromSeq        Int?           @map("from_seq")
+  toSeq          Int?           @map("to_seq")
+  language       String         @default("en") @db.VarChar(8)
+  generatedAt    DateTime       @default(now()) @map("generated_at") @db.Timestamptz(3)
+
+  /// §79 AI memory consistency.
+  ///
+  /// Set when a message this artifact drew on was edited, deleted, excluded, or became
+  /// inaccessible. An invalidated artifact is never served as current — stale memory is worse
+  /// than no memory, because it is confidently wrong.
+  invalidatedAt      DateTime? @map("invalidated_at") @db.Timestamptz(3)
+  invalidationReason String?   @map("invalidation_reason") @db.VarChar(120)
+
+  job          AiJob              @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  conversation Conversation       @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sources      AiArtifactSource[]
+
+  @@index([conversationId, generatedAt(sort: Desc)])
+  @@map("ai_artifacts")
+}
+
+/// Every claim traces to the message that produced it. Without this there is no source chip,
+/// and without a source chip the answer is a rumour (§6.4 P0, D-14).
+model AiArtifactSource {
+  id         String @id @default(uuid()) @db.Uuid
+  artifactId String @map("artifact_id") @db.Uuid
+  messageId  String @map("message_id") @db.Uuid
+  /// Which claim in the artifact body this supports, e.g. "decisions.0".
+  claimPath  String @map("claim_path") @db.VarChar(120)
+  excerpt    String @db.VarChar(500)
+
+  artifact AiArtifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  message  Message    @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([artifactId, claimPath, messageId])
+  @@index([messageId])
+  @@map("ai_artifact_sources")
+}
+
+/// Cost ledger (§43, §11.6). One row per provider call. This is what makes AI spend legible
+/// before it becomes a financial problem.
+model AiUsageLedger {
+  id             String   @id @default(uuid()) @db.Uuid
+  jobId          String?  @map("job_id") @db.Uuid
+  userId         String?  @map("user_id") @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  conversationId String?  @map("conversation_id") @db.Uuid
+  feature        String   @db.VarChar(48)
+  route          String   @db.VarChar(48)
+  provider       String   @db.VarChar(40)
+  model          String   @db.VarChar(80)
+  inputTokens    Int      @default(0) @map("input_tokens")
+  outputTokens   Int      @default(0) @map("output_tokens")
+  costUsd        Decimal  @default(0) @map("cost_usd") @db.Decimal(12, 6)
+  latencyMs      Int      @default(0) @map("latency_ms")
+  succeeded      Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@map("ai_usage_ledger")
+}
+
+/// How far incremental summarisation has consumed a conversation, so a new Catch Up extends
+/// the previous one instead of re-reading the whole history (§75, §9.4).
+model MemoryProcessorCursor {
+  conversationId String   @id @map("conversation_id") @db.Uuid
+  processedToSeq Int      @default(0) @map("processed_to_seq")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@map("memory_processor_cursors")
+}
+
+// ═════════════════════════════════════════════════════════════
+// H-07 — Emergency flags (ADR-0006, founder amendment 2026-08-28)
+// ═════════════════════════════════════════════════════════════
+
+enum FlagScope {
+  GLOBAL
+  ORGANIZATION
+  WORKSPACE
+}
+
+/// An engaged flag stops *new* AI processing at one scope.
+///
+/// It never deletes anything. Existing messages and existing artifacts remain and stay visible —
+/// a switch that destroys work is not a kill switch, it is an incident.
+///
+/// `flag` values: `ai.all`, `ai.summary`, `ai.extraction`, `ai.retrieval`, `ai.transcription`,
+/// and `provider.<name>` for taking one provider out of service.
+model EmergencyFlag {
+  id      String    @id @default(uuid()) @db.Uuid
+  scope   FlagScope
+  /// The organization or workspace id, or the literal `*` for GLOBAL.
+  ///
+  /// Deliberately NOT nullable: PostgreSQL treats NULLs as distinct in a unique index, so a
+  /// nullable column here would allow two GLOBAL rows for the same flag — and releasing one
+  /// would leave the other engaged, with the switch appearing to be off while AI stayed down.
+  scopeId String    @map("scope_id") @db.VarChar(64)
+  flag    String    @db.VarChar(64)
+
+  /// True means the kill switch is ENGAGED and processing is stopped.
+  engaged Boolean @default(false)
+  reason  String? @db.VarChar(300)
+
+  updatedById String   @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([scope, scopeId, flag])
+  @@index([engaged])
+  @@map("emergency_flags")
+}
+
+/// Why a report was filed. The set is deliberately short: a long taxonomy invites the reporter to
+/// guess, and the note is where a person says what actually happened.
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  IMPERSONATION
+  SCAM
+  VIOLENCE
+  SEXUAL_CONTENT
+  OTHER
+}
+
+/// Where a report is in its lifecycle. `WITHDRAWN` is reachable by the reporter alone.
+enum ReportState {
+  OPEN
+  UNDER_REVIEW
+  ACTIONED
+  DISMISSED
+  WITHDRAWN
+}
+
+/// A user-initiated disclosure (ADR-0013).
+///
+/// The server stores exactly what the reporter chose to send, and nothing else. `disclosedItems`
+/// is opaque to it — it is never queried, never indexed, and never widened. That is what makes
+/// reporting compatible with end-to-end encryption: the evidence comes from the device that holds
+/// the key, not from a server that took it. Nothing here is derived from the conversation, and no
+/// future message can arrive through this path.
+model Report {
+  id         String @id @default(uuid()) @db.Uuid
+  reporterId String @map("reporter_id") @db.Uuid
+
+  /// Null when the report is about an account rather than a room.
+  conversationId String? @map("conversation_id") @db.Uuid
+  /// The reported account, when the reporter named one.
+  subjectUserId  String? @map("subject_user_id") @db.Uuid
+
+  reason ReportReason
+  note   String?      @db.VarChar(1000)
+  state  ReportState  @default(OPEN)
+
+  /// Exactly what the reporter disclosed. Bounded by the DTO on the way in, and set to null when
+  /// the report is withdrawn: revocation removes the evidence, it does not merely mark the row.
+  disclosedItems Json? @map("disclosed_items")
+  itemCount      Int   @map("item_count")
+
+  receivedAt         DateTime  @default(now()) @map("received_at") @db.Timestamptz(3)
+  /// Derived from policy at creation. Never taken from client input.
+  retentionExpiresAt DateTime  @map("retention_expires_at") @db.Timestamptz(3)
+  withdrawnAt        DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+
+  reporter     User          @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  subjectUser  User?         @relation("ReportSubject", fields: [subjectUserId], references: [id], onDelete: SetNull)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  /// A reporter reads their own reports and nobody else's, so the leading column is the reporter.
+  @@index([reporterId, receivedAt])
+  @@index([state])
+  @@map("reports")
+}

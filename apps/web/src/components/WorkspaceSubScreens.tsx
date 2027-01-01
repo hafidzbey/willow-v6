@@ -295,7 +295,7 @@ export function WorkspaceSubScreens({
                 <div className="space-y-2 text-[13.5px]">
                   <p className="font-bold text-willow-ink">Launch Brief — Willow v6</p>
                   <p className="text-willow-muted">
-                    Dokumen kolaboratif tersimpan di Matrix Media Repository (/_matrix/media/v3).
+                    Dokumen kolaboratif tersimpan di Willow Media API (/v1/media).
                   </p>
                 </div>
               )}

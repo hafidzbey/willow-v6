@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Lock, ShieldCheck } from 'lucide-react'
-import { getPrivacyPrefs, savePrivacyPrefs } from '../../lib/matrixAdapter'
+import { getPrivacyPrefs, savePrivacyPrefs } from '../../lib/willowApiAdapter'
 
 interface PrivacyViewProps {
   me: string
@@ -38,7 +38,7 @@ export function PrivacyView({ me }: PrivacyViewProps) {
     setPrivacyNotice('')
     try {
       await savePrivacyPrefs({ privateRoomDefault: next })
-      setPrivacyNotice('Preferensi tersimpan di akun Matrix Anda.')
+      setPrivacyNotice('Preferensi tersimpan untuk akun Willow Anda.')
     } catch (err: unknown) {
       setPrivateDefault(prev)
       setPrivacyNotice(
@@ -65,7 +65,7 @@ export function PrivacyView({ me }: PrivacyViewProps) {
             PRIVATE_ROOM Default
           </p>
           <p className="text-[12px] text-willow-muted">
-            Tersimpan di akun Matrix Anda untuk mencegah AI membaca chat pribadi
+            Mencegah AI membaca percakapan pribadi Anda secara default
           </p>
         </div>
         <input

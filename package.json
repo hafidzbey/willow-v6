@@ -1,0 +1,40 @@
+{
+  "name": "willow",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Willow — AI-native work messenger. The World, In Sync.",
+  "packageManager": "pnpm@9.15.4",
+  "engines": {
+    "node": ">=20.10.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:watch": "turbo run test:watch",
+    "db:generate": "pnpm --filter @willow/database generate",
+    "db:migrate": "pnpm --filter @willow/database migrate",
+    "db:seed": "pnpm --filter @willow/database seed",
+    "db:reset": "pnpm --filter @willow/database reset",
+    "db:migrate:test": "pnpm --filter @willow/database migrate:test",
+    "clean": "turbo run clean && rm -rf node_modules",
+    "client:dart": "bash scripts/generate-dart-client.sh",
+    "commitlint": "commitlint",
+    "version:check": "commit-and-tag-version --dry-run",
+    "release": "commit-and-tag-version"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^19",
+    "@commitlint/config-conventional": "^19",
+    "@types/node": "^20.14.10",
+    "@typescript-eslint/eslint-plugin": "^7.16.0",
+    "@typescript-eslint/parser": "^7.16.0",
+    "commit-and-tag-version": "^12",
+    "eslint": "^8.57.0",
+    "prettier": "^3.3.3",
+    "turbo": "^2.0.9",
+    "typescript": "^5.5.3"
+  }
+}

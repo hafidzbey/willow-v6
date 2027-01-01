@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: synapse
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-willow_synapse_prod_password}
+      POSTGRES_PASSWORD: willow_synapse_prod_password
       POSTGRES_DB: synapse
       POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
     volumes:
@@ -26,76 +26,48 @@ services:
       timeout: 5s
       retries: 5
 
-  synapse:
-    image: ghcr.io/element-hq/synapse:latest
-    container_name: willow-v6-synapse
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    container_name: willow-v6-api
     restart: unless-stopped
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8008:8008"
+      - "127.0.0.1:4000:4000"
+      - "127.0.0.1:4001:4001"
     volumes:
-      - ./synapse:/data
-    environment:
-      SYNAPSE_CONFIG_PATH: /data/homeserver.yaml
-
-  web:
-    build:
-      context: ../apps/web
-      args:
-        VITE_MATRIX_HOMESERVER_URL: ${MATRIX_PUBLIC_URL:-https://matrix.willowchat.biz.id}
-        VITE_STREAM_API_KEY: ${VITE_STREAM_API_KEY:-}
-        VITE_PUBLIC_POSTHOG_KEY: ${VITE_PUBLIC_POSTHOG_KEY:-}
-        VITE_PUBLIC_POSTHOG_HOST: ${VITE_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}
-    container_name: willow-v6-web
-    restart: unless-stopped
-
-  auth:
-    build:
-      context: ../services/willow-auth
-    container_name: willow-v6-auth
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:4100:4100"
-    environment:
-      PORT: "4100"
-      PUBLIC_ORIGIN: ${WEB_PUBLIC_URL:-https://web.willowchat.biz.id}
-      VITE_PUBLIC_POSTHOG_KEY: ${VITE_PUBLIC_POSTHOG_KEY:-}
-      VITE_PUBLIC_POSTHOG_HOST: ${VITE_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}
+      - willow_media:/app/media
 
   stream-token:
     build:
       context: ../services/stream-token
     container_name: willow-v6-stream-token
     restart: unless-stopped
+    env_file: .env
     ports:
       - "127.0.0.1:4200:4200"
     environment:
       PORT: "4200"
-      STREAM_APP_ID: ${STREAM_APP_ID:-1741762}
-      STREAM_API_KEY: ${STREAM_API_KEY:-}
-      STREAM_API_SECRET: ${STREAM_API_SECRET:-}
-      PUBLIC_ORIGIN: ${WEB_PUBLIC_URL:-https://web.willowchat.biz.id}
+      PUBLIC_ORIGIN: "https://web.willowchat.biz.id"
 
-  caddy:
-    image: caddy:2-alpine
-    container_name: willow-v6-caddy
+  web:
+    build:
+      context: ../apps/web
+      args:
+        VITE_STREAM_API_KEY: ${VITE_STREAM_API_KEY:-}
+        VITE_PUBLIC_POSTHOG_KEY: ${VITE_PUBLIC_POSTHOG_KEY:-}
+        VITE_PUBLIC_POSTHOG_HOST: ${VITE_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}
+    container_name: willow-v6-web
     restart: unless-stopped
-    depends_on:
-      - synapse
-      - web
     ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
+      - "127.0.0.1:3100:80"
 
 volumes:
   postgres_data:
-  caddy_data:
-  caddy_config:
+  willow_media:

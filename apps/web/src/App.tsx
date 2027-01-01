@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Briefcase, Compass, MessageCircle, Phone, User } from 'lucide-react'
-import { AuthScreen, type ProfileMeta } from './components/AuthScreen'
+import { AuthScreen } from './components/AuthScreen'
 import { QrApproveModal } from './components/QrApproveModal'
 import { ChatsScreen } from './components/ChatsScreen'
 import { ChatDetailScreen } from './components/ChatDetailScreen'
@@ -21,11 +21,10 @@ import {
 } from './components/Sheets'
 import { apiCall, setUnauthorizedHandler } from './lib/api'
 import {
-  saveWillowProfileMeta,
-  sendMatrixTyping,
+  sendTyping,
   subscribeRooms,
   uploadAndSendFile,
-} from './lib/matrixAdapter'
+} from './lib/willowApiAdapter'
 import {
   identifyWillowUser,
   resetWillowAnalytics,
@@ -216,27 +215,11 @@ export default function App() {
     [syncRooms]
   )
 
-  const handleAuthenticate = async (
-    op: 'login' | 'register',
-    username: string,
-    password: string,
-    homeserver?: string,
-    profileMeta?: ProfileMeta
-  ) => {
-    const user = await apiCall<string>(op, { name: username, pass: password, homeserver })
-    if (op === 'register' && profileMeta) {
-      await saveWillowProfileMeta(profileMeta)
-    }
-    trackWillowEvent(op === 'register' ? 'auth_register' : 'auth_login', {
-      method: 'matrix_password',
+  const handleAuthenticated = async (displayUser: string, method: 'otp' | 'qr') => {
+    trackWillowEvent(method === 'qr' ? 'auth_qr_login' : 'auth_login', {
+      method: method === 'qr' ? 'nestjs_qr' : 'nestjs_otp',
     })
-    await enterApp(user)
-  }
-
-  const handleAuthenticateToken = async (token: string, homeserver?: string) => {
-    const user = await apiCall<string>('loginWithToken', { token, homeserver })
-    trackWillowEvent('auth_qr_login', { method: 'matrix_qr' })
-    await enterApp(user)
+    await enterApp(displayUser)
   }
 
   const clearPendingQr = useCallback(() => {
@@ -473,8 +456,7 @@ export default function App() {
         <div className="flex h-dvh w-full max-w-[480px] flex-col overflow-hidden bg-white md:my-auto md:h-[min(90dvh,760px)] md:rounded-3xl md:border md:border-willow-border md:shadow-xl">
           <AuthScreen
             pendingQrCode={pendingQrCode}
-            onAuthenticate={handleAuthenticate}
-            onAuthenticateToken={handleAuthenticateToken}
+            onAuthenticated={handleAuthenticated}
           />
         </div>
       </div>
@@ -715,7 +697,7 @@ export default function App() {
                   throw err
                 }
               }}
-              onTyping={(isTyping) => void sendMatrixTyping(activeRoom.id, isTyping)}
+              onTyping={(isTyping) => void sendTyping(activeRoom.id, isTyping)}
               onOpenMessageMenu={(msg) => setModal({ type: 'message', message: msg })}
               onStartCall={(kind) => {
                 trackWillowEvent('call_started', { kind })
@@ -733,7 +715,7 @@ export default function App() {
                 Willow Web
               </h2>
               <p className="mt-1.5 max-w-sm text-[14px] text-willow-muted">
-                Pilih percakapan di sebelah kiri atau mulai obrolan baru. Terhubung real-time ke Matrix v1.20 & Stream Video.
+                Pilih percakapan di sebelah kiri atau mulai obrolan baru. Terhubung real-time ke Willow NestJS API & Stream Video.
               </p>
               <button
                 type="button"

@@ -1,0 +1,24 @@
+/// pgvector store. `conversationId` is denormalised onto the row so the permission filter and
+/// the similarity scan happen in one query, never as a post-filter (§46).
+model Embedding {
+  id             String  @id @default(uuid()) @db.Uuid
+  conversationId String  @map("conversation_id") @db.Uuid
+  messageId      String? @map("message_id") @db.Uuid
+  fileId         String? @map("file_id") @db.Uuid
+  /// Chunk index within the source, so long documents keep their ordering.
+  chunkIndex     Int     @default(0) @map("chunk_index")
+  content        String  @db.Text
+  /// vector(1536) — declared in the migration, since Prisma has no native vector type.
+  embedding      Unsupported("vector(1536)")?
+  model          String  @db.VarChar(80)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message      Message?     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  file         File?        @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, chunkIndex])
+  @@index([conversationId])
+  @@index([fileId])
+  @@map("embeddings")
+}

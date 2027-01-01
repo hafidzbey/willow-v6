@@ -11,12 +11,12 @@ val willowApiBaseUrlProp = providers.gradleProperty("willow.apiBaseUrl").orNull
 val willowWsUrlProp = providers.gradleProperty("willow.wsUrl").orNull
 val willowUseLocalApi = providers.gradleProperty("willow.useLocalApi").orNull.toBoolean()
 
-val defaultWillowApiBaseUrl = willowApiBaseUrlProp ?: "https://web.willowchat.biz.id/_matrix/client/v3"
-val defaultWillowWsUrl = willowWsUrlProp ?: "wss://web.willowchat.biz.id"
+val defaultWillowApiBaseUrl = willowApiBaseUrlProp ?: "https://web.willowchat.biz.id/v1"
+val defaultWillowWsUrl = willowWsUrlProp ?: "wss://web.willowchat.biz.id/ws"
 val debugWillowApiBaseUrl = willowApiBaseUrlProp
-    ?: if (willowUseLocalApi) "http://10.0.2.2:8008/_matrix/client/v3" else defaultWillowApiBaseUrl
+    ?: if (willowUseLocalApi) "http://10.0.2.2:4000/v1" else defaultWillowApiBaseUrl
 val debugWillowWsUrl = willowWsUrlProp
-    ?: if (willowUseLocalApi) "ws://10.0.2.2:8008" else defaultWillowWsUrl
+    ?: if (willowUseLocalApi) "ws://10.0.2.2:4001" else defaultWillowWsUrl
 
 fun String.asBuildConfigString(): String = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 

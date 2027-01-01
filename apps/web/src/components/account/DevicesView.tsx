@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import jsQR from 'jsqr'
-import { Laptop, QrCode, RefreshCw, ScanLine, X } from 'lucide-react'
-import { getMatrixDevices } from '../../lib/matrixAdapter'
+import { Laptop, LogOut, QrCode, RefreshCw, ScanLine, X } from 'lucide-react'
+import { getActiveSessions, revokeSession } from '../../lib/willowApiAdapter'
 import { validateQrInput } from '../../lib/qrValidation'
-import type { MatrixDeviceInfo } from '../../types'
+import type { ActiveSessionInfo } from '../../types'
 import { QrApproveModal } from '../QrApproveModal'
 
 type BarcodeDetectorLike = {
@@ -19,9 +19,10 @@ interface DevicesViewProps {
 }
 
 export function DevicesView({ me }: DevicesViewProps) {
-  const [devices, setDevices] = useState<MatrixDeviceInfo[]>([])
-  const [loadingDevices, setLoadingDevices] = useState(false)
-  const [devicesError, setDevicesError] = useState('')
+  const [sessions, setSessions] = useState<ActiveSessionInfo[]>([])
+  const [loadingSessions, setLoadingSessions] = useState(false)
+  const [sessionsError, setSessionsError] = useState('')
+  const [revokingId, setRevokingId] = useState<string | null>(null)
 
   const [manualQrCode, setManualQrCode] = useState('')
   const [approveCode, setApproveCode] = useState<string | null>(null)
@@ -53,27 +54,44 @@ export function DevicesView({ me }: DevicesViewProps) {
     setStartingCamera(false)
   }, [])
 
-  const loadDevices = useCallback(() => {
-    setLoadingDevices(true)
-    setDevicesError('')
-    getMatrixDevices()
-      .then((list) => setDevices(list))
+  const loadSessions = useCallback(() => {
+    setLoadingSessions(true)
+    setSessionsError('')
+    getActiveSessions()
+      .then((list) => setSessions(list))
       .catch((err: unknown) =>
-        setDevicesError(
+        setSessionsError(
           err instanceof Error && err.message
             ? err.message
-            : 'Gagal memuat daftar perangkat'
+            : 'Gagal memuat daftar sesi perangkat'
         )
       )
-      .finally(() => setLoadingDevices(false))
+      .finally(() => setLoadingSessions(false))
   }, [])
 
+  const handleRevoke = async (sessionId: string) => {
+    setRevokingId(sessionId)
+    setSessionsError('')
+    try {
+      await revokeSession(sessionId)
+      loadSessions()
+    } catch (err: unknown) {
+      setSessionsError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal memutuskan sesi perangkat.'
+      )
+    } finally {
+      setRevokingId(null)
+    }
+  }
+
   useEffect(() => {
-    loadDevices()
+    loadSessions()
     return () => {
       stopCameraScan()
     }
-  }, [loadDevices, stopCameraScan])
+  }, [loadSessions, stopCameraScan])
 
   // Attach MediaStream only after React mounts the <video> element for scanning=true
   useEffect(() => {
@@ -148,7 +166,6 @@ export function DevicesView({ me }: DevicesViewProps) {
           return
         }
 
-        // Cross-browser jsQR canvas fallback (Safari, Firefox, older Chromium)
         const canvas = canvasRef.current
         if (!canvas) return
         const ctx = canvas.getContext('2d', { willReadFrequently: true })
@@ -199,7 +216,7 @@ export function DevicesView({ me }: DevicesViewProps) {
               Tautkan Perangkat dengan QR Willow
             </p>
             <p className="text-[11.5px] text-willow-dark">
-              Masuk di browser/laptop lain tanpa mengetik kata sandi
+              Masuk di browser atau laptop lain tanpa meminta OTP ulang
             </p>
           </div>
         </div>
@@ -271,11 +288,11 @@ export function DevicesView({ me }: DevicesViewProps) {
 
       <div className="flex items-center justify-between pt-1">
         <p className="text-[12px] font-bold uppercase tracking-wider text-willow-muted">
-          Perangkat Aktif (Synapse)
+          Perangkat & Sesi Aktif
         </p>
         <button
           type="button"
-          onClick={loadDevices}
+          onClick={loadSessions}
           className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-semibold text-willow-dark"
         >
           <RefreshCw className="h-3.5 w-3.5" />
@@ -283,47 +300,63 @@ export function DevicesView({ me }: DevicesViewProps) {
         </button>
       </div>
 
-      {loadingDevices && (
+      {loadingSessions && (
         <p className="py-6 text-center text-[13px] text-willow-muted">
-          Memuat perangkat aktif dari Synapse…
+          Memuat sesi perangkat aktif…
         </p>
       )}
-      {devicesError && (
+      {sessionsError && (
         <p className="rounded-2xl bg-red-50 px-3.5 py-2.5 text-[12.5px] text-willow-danger">
-          {devicesError}
+          {sessionsError}
         </p>
       )}
-      {!loadingDevices && !devicesError && devices.length === 0 && (
+      {!loadingSessions && !sessionsError && sessions.length === 0 && (
         <p className="py-6 text-center text-[13px] text-willow-muted">
-          Tidak ada perangkat aktif ditemukan.
+          Tidak ada sesi perangkat aktif ditemukan.
         </p>
       )}
-      {devices.map((d) => (
+      {sessions.map((s) => (
         <div
-          key={d.deviceId}
-          className="flex items-start gap-3 rounded-2xl border border-willow-border p-3.5"
+          key={s.id}
+          className="flex items-start justify-between gap-3 rounded-2xl border border-willow-border p-3.5"
         >
-          <Laptop className="mt-0.5 h-6 w-6 shrink-0 text-willow-primary" />
-          <div className="min-w-0">
-            <p className="truncate text-[14px] font-semibold text-willow-ink">
-              {d.displayName}
-            </p>
-            <p className="font-mono text-[11.5px] text-willow-muted">
-              ID: {d.deviceId}
-            </p>
-            {(d.lastSeenIp || d.lastSeenTs) && (
-              <p className="mt-0.5 text-[11.5px] text-willow-muted">
-                {d.lastSeenIp ? `IP ${d.lastSeenIp}` : ''}
-                {d.lastSeenIp && d.lastSeenTs ? ' · ' : ''}
-                {d.lastSeenTs
-                  ? new Date(d.lastSeenTs).toLocaleString('id-ID', {
-                      dateStyle: 'short',
-                      timeStyle: 'short',
-                    })
-                  : ''}
+          <div className="flex min-w-0 items-start gap-3">
+            <Laptop className="mt-0.5 h-6 w-6 shrink-0 text-willow-primary" />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <p className="truncate text-[14px] font-semibold text-willow-ink">
+                  {s.model || s.platform}
+                </p>
+                {s.isCurrent && (
+                  <span className="shrink-0 rounded-full bg-willow-light px-2 py-0.5 text-[10px] font-bold text-willow-dark">
+                    Perangkat ini
+                  </span>
+                )}
+              </div>
+              <p className="font-mono text-[11px] text-willow-muted">
+                {s.platform}
+                {s.appVersion ? ` v${s.appVersion}` : ''} · {s.deviceId.slice(0, 8)}
               </p>
-            )}
+              <p className="mt-0.5 text-[11.5px] text-willow-muted">
+                Aktif:{' '}
+                {new Date(s.lastActiveAt).toLocaleString('id-ID', {
+                  dateStyle: 'short',
+                  timeStyle: 'short',
+                })}
+              </p>
+            </div>
           </div>
+          {!s.isCurrent && (
+            <button
+              type="button"
+              disabled={revokingId === s.id}
+              onClick={() => void handleRevoke(s.id)}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-red-200 px-3 py-1.5 text-[11.5px] font-semibold text-willow-danger hover:bg-red-50 disabled:opacity-50"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>{revokingId === s.id ? '…' : 'Putuskan'}</span>
+            </button>
+          )}
         </div>
       ))}
 
@@ -337,7 +370,7 @@ export function DevicesView({ me }: DevicesViewProps) {
           }}
           onApproved={() => {
             setManualQrCode('')
-            loadDevices()
+            loadSessions()
           }}
         />
       )}

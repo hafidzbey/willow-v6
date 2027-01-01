@@ -30,7 +30,7 @@ export function initPostHog(): void {
     return
   }
   if (initPromise) return
-  initPromise = fetch('/api/auth/public-config')
+  initPromise = fetch('/v1/auth/public-config')
     .then(async (res) => {
       if (!res.ok) return
       const data = (await res.json()) as {

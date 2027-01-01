@@ -3,7 +3,7 @@
   "version": "6.0.0",
   "private": true,
   "type": "module",
-  "description": "Willow v6 Web Client — Willow Messenger UI powered by Matrix Spec v1.20 (element-hq)",
+  "description": "Willow v6 Web Client — Willow Messenger UI powered by NestJS /v1 + /ws & Stream Video",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "vite build",
@@ -16,7 +16,6 @@
     "@stream-io/video-react-sdk": "^1.48.2",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.96.0",
-    "matrix-js-sdk": "^45.4.0",
     "posthog-js": "^1.469.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
