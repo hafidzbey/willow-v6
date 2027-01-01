@@ -5,15 +5,15 @@
 # Willow v6 — *The Only Message That Works.*
 
 **Super-App Komunikasi Real-Time, Video Calling HD, AI Workbuddy & Produktivitas Tim**  
-Dibangun di atas standar terbuka **Matrix Spec v1.20 (`element-hq/synapse`)**, **Stream Video (App `1741762`)**, **QR Willow Login (MSC3882)**, **PostHog**, dan identitas visual **Willow Hijau** (`Plus Jakarta Sans`).
+Dibangun di atas backend terpadu **NestJS `/v1` REST + `/ws` WebSocket**, **PostgreSQL 16 (Prisma ORM)**, **Redis 7**, **Stream Video (App `1741762`)**, **QR Willow Login (Redis 120s + Rate Limit)**, **PostHog**, dan identitas visual **Willow Hijau** (`Plus Jakarta Sans`).
 
 [![Web Live](https://img.shields.io/badge/Web_Live-web.willowchat.biz.id-00C853?style=for-the-badge)](https://web.willowchat.biz.id)
 [![Android APK](https://img.shields.io/badge/Android_APK-Download_v6.0-0B7A3E?style=for-the-badge)](https://web.willowchat.biz.id/download/willow-v6.apk)
-[![Matrix](https://img.shields.io/badge/Matrix-Synapse_v1.20-064E27?style=for-the-badge)](https://spec.matrix.org/v1.20/)
+[![Backend API](https://img.shields.io/badge/Backend-NestJS_%2Fv1_%2B_%2Fws-064E27?style=for-the-badge)](https://web.willowchat.biz.id/v1/health/ready)
 [![Stream Video](https://img.shields.io/badge/Stream_Video-App_1741762-1D6CE0?style=for-the-badge)](docs/STREAM_VIDEO_INTEGRATION.md)
 [![FSD Screens](https://img.shields.io/badge/FSD_Gallery-95_Core_%2B_12_Beta_V4-00C853?style=for-the-badge)](docs/FSD_95_SCREENS.md)
 
-[🌐 Buka Web App Live](https://web.willowchat.biz.id) · [📱 Unduh APK Android (~22 MB)](https://web.willowchat.biz.id/download/willow-v6.apk) · [📄 FSD 95 Layar & RTM](docs/FSD_95_SCREENS.md) · [🗂️ ERD & DBML Lengkap](docs/ERD.md) · [🔐 Google Sign-In OIDC](docs/GOOGLE_SIGNIN_INTEGRATION.md)
+[🌐 Buka Web App Live](https://web.willowchat.biz.id) · [📱 Unduh APK Android (~22 MB)](https://web.willowchat.biz.id/download/willow-v6.apk) · [📄 FSD 95 Layar & RTM](docs/FSD_95_SCREENS.md) · [🗂️ ERD & DBML Lengkap](docs/ERD.md) · [🔐 Catatan Google Sign-In](docs/GOOGLE_SIGNIN_INTEGRATION.md)
 
 </div>
 
@@ -23,16 +23,17 @@ Dibangun di atas standar terbuka **Matrix Spec v1.20 (`element-hq/synapse`)**, *
 
 - **Web App:** [`https://web.willowchat.biz.id`](https://web.willowchat.biz.id)
 - **Android APK (Kotlin + Jetpack Compose, Tema & Font Willow Hijau):** [`https://web.willowchat.biz.id/download/willow-v6.apk`](https://web.willowchat.biz.id/download/willow-v6.apk)
-- **Akun Demo untuk Tes Chat 2 HP / Browser:**
-  - Akun 1: `anna` / `willow-demo-pass`
-  - Akun 2: `rio` / `willow-demo-pass`
-  - Atau daftar akun baru langsung memakai nomor telepon dari **200+ negara seluruh dunia**.
+- **Health Check API:** [`https://web.willowchat.biz.id/v1/health/ready`](https://web.willowchat.biz.id/v1/health/ready)
+- **Cara Masuk (Staging):**
+  - Gunakan nomor telepon dari **200+ negara seluruh dunia** via alur **OTP** (`/v1/auth/otp/request` → `/v1/auth/otp/verify`). Di lingkungan staging saat ini (`OTP_PROVIDER=console`), kode OTP staging ditampilkan di petunjuk UI / respons server development.
+  - Atau pindai **QR Willow** (`/v1/auth/qr/*`) / masukkan kode tautan 6 karakter (`XXX-XXX`, alfabet tanpa `0/1/I/O`, berlaku **120 detik**, sekali pakai).
+  - *Catatan:* Matrix/Synapse dan `willow-auth` lama sudah **dipensiunkan sepenuhnya** — Web, Android, dan backend kini memakai satu sumber data terpadu NestJS + PostgreSQL + Redis.
 
 ---
 
 ## 📸 Showcase Aplikasi Live (Produksi `web.willowchat.biz.id`)
 
-| Welcome & QR CTA | Pemilih Negara Global (200+) | Login QR Willow (MSC3882) | Obrolan Real-Time Matrix |
+| Welcome & QR CTA | Pemilih Negara Global (200+) | Login QR Willow (Redis 120s) | Obrolan Real-Time (`/v1` + `/ws`) |
 |:---:|:---:|:---:|:---:|
 | <img src="docs/screenshots/live/01-live-welcome.png" width="260" alt="Live Welcome" /> | <img src="docs/screenshots/live/02-live-phone-global.png" width="260" alt="Live Country Picker" /> | <img src="docs/screenshots/live/03-live-qr-login.png" width="260" alt="Live QR Login" /> | <img src="docs/screenshots/live/04-live-chats.png" width="260" alt="Live Chats" /> |
 
@@ -235,17 +236,16 @@ Seluruh **107 tangkapan layar** diambil langsung dari master spesifikasi [`willo
 
 | Lapisan | Teknologi | Alasan Pemilihan | Status |
 |---|---|---|---|
-| **Messaging Engine** | **Matrix Synapse** (`ghcr.io/element-hq/synapse`) | Standar terbuka v1.20 yang matang, teruji di jutaan pengguna, mendukung federasi lintas server, enkripsi, media store, & custom event `id.willow.*` tanpa bangun engine chat dari nol. | `LIVE` di VPS |
-| **Database Utama** | **PostgreSQL 16** (`postgres:16-alpine`) | Stabil, ACID-compliant, wajib untuk transaksi atomik *quota ledger* (`committed + reserved <= capacity`) dan beban tulis Synapse. | `LIVE` di VPS |
-| **Cache & Pub/Sub** | **Redis 7** (`redis:7-alpine`) | Mempercepat sinkronisasi `/sync` Synapse (`replication.tcp`), antrean event, dan kesiapan scaling worker di masa depan. | `LIVE` di VPS |
-| **Web Client** | **React 19 + Vite 8 + TypeScript + Tailwind CSS 4** | Performa cepat, bundle ringan, integrasi native ke `matrix-js-sdk` v45 & `@stream-io/video-react-sdk`, serta token tema 1-to-1 **Willow Hijau** (`Plus Jakarta Sans`). | `LIVE` di VPS |
-| **Android Client** | **Kotlin + Jetpack Compose + Material 3 (Gradle)** | UI super-app lengkap & mulus (diambil dari baseline `willow-superapps` & diselaraskan ke palet/font **`willow-hijau`**). | `APK v6.0` Live |
-| **Voice & Video Call** | **Stream Video SDK (App `1741762`)** + **`willow-v6-stream-token`** | Langsung mendukung recording 1080p, live transcription & closed captions, noise cancellation (Krisp/FastEnhancer), screen sharing, HLS/RTMP broadcast, dan SIP phone dial-in lintas platform. | `LIVE` di VPS |
-| **Auth Relay & OTP** | **`willow-v6-auth`** (Node 22 built-in HTTP/crypto) | Tanpa dependency berat; mengelola QR Willow login (`m.login.token` *single-use*) dan verifikasi OTP E.164 untuk 200+ negara dengan hash HMAC-SHA256. | `LIVE` di VPS |
-| **Product Analytics** | **PostHog** (`posthog-js` + `@posthog/react`) | Analitik produk, funnel, & session replay dengan **`maskAllInputs: true`** agar password, OTP, dan isi chat tetap rahasia. | `READY` (menunggu key `phc_...`) |
-| **Google Sign-In** | **Matrix Synapse OIDC SSO** (`oidc_providers`) | Satu akun Matrix terpadu tanpa perlu dua sistem auth (audit lengkap repo `willow-hijau` di [`docs/GOOGLE_SIGNIN_INTEGRATION.md`](docs/GOOGLE_SIGNIN_INTEGRATION.md)). | `SPEC_READY` |
-| **Reverse Proxy & TLS** | **Nginx 1.24 + Let's Encrypt** | Routing bersih ke 6 container lokal, upload media 50 MB, auto-HTTPS, dan isolasi penuh dari situs lain di VPS. | `LIVE` di VPS |
-| **Orkestrasi** | **Docker Compose** | Deployment konsisten, cepat di-rebuild, & mudah di-rollback di VPS Ubuntu 24.04. | `LIVE` di VPS |
+| **Backend API & Realtime** | **NestJS + TypeScript** (`apps/api`, REST `:4000` + WebSocket `:4001`) | Satu sumber data terpadu untuk Web & Android dengan validasi Zod, kontrak OpenAPI (190 rute), *single-flight* refresh token, dan kontrol akses berbasis matriks (`AuthzService`). | `LIVE` di VPS |
+| **Database Utama** | **PostgreSQL 16 + Prisma ORM** (`packages/database`) | ACID-compliant, migrasi berversi (`prisma migrate deploy`, 10 migrasi aktif), isolasi tenant berbasis filter SQL eksplisit. | `LIVE` di VPS |
+| **Cache, QR & Rate Limit** | **Redis 7** (`redis:7-alpine`) | Penyimpanan challenge QR login (TTL 120 detik, single-use), *fixed-window rate limiting*, serta kesiapan Pub/Sub lintas instance. | `LIVE` di VPS |
+| **Web Client** | **React 19 + Vite 8 + TypeScript + Tailwind CSS 4** | Terhubung langsung ke NestJS `/v1` + `/ws` (`willowApiAdapter.ts`), `@stream-io/video-react-sdk`, tanpa beban `matrix-js-sdk`/WASM, dan identitas visual **Willow Hijau** (`Plus Jakarta Sans`). | `LIVE` di VPS |
+| **Android Client** | **Kotlin + Jetpack Compose + Material 3 (Gradle)** | Client native (`WillowApiClient`, `WillowRealtimeClient`, penyimpanan token terenkripsi Keystore AES-256-GCM) selaras dengan tema **Willow Hijau**. | `APK v6.0` (perlu rebuild untuk WS Bearer header) |
+| **Voice & Video Call** | **Stream Video SDK (App `1741762`)** + **`willow-v6-stream-token`** | Mendukung recording 1080p, live transcription & closed captions, noise cancellation (Krisp), screen sharing, HLS/RTMP broadcast, dan SIP phone dial-in lintas platform. | `LIVE` di VPS |
+| **Product Analytics** | **PostHog** (`posthog-js` + `@posthog/react`) | Analitik produk & session replay dengan **`maskAllInputs: true`** agar OTP, token, dan isi chat tetap rahasia. | `READY` (menunggu key `phc_...`) |
+| **Google Sign-In** | **Audit & Rencana Integrasi OAuth** | Audit kondisi awal repo `willow-hijau` terdokumentasi di [`docs/GOOGLE_SIGNIN_INTEGRATION.md`](docs/GOOGLE_SIGNIN_INTEGRATION.md). | `SPEC_READY` |
+| **Reverse Proxy & TLS** | **Nginx + Let's Encrypt** | Routing bersih ke 5 container lokal, auto-HTTPS, dan isolasi penuh dari situs lain di VPS (mis. `games.willkincapital.com`). | `LIVE` di VPS |
+| **Orkestrasi** | **Docker Compose** | Deployment konsisten, rebuild per service cepat, & mudah di-rollback di VPS Ubuntu 24.04. | `LIVE` di VPS |
 
 ---
 
@@ -254,8 +254,8 @@ Seluruh **107 tangkapan layar** diambil langsung dari master spesifikasi [`willo
 ```mermaid
 flowchart TB
     subgraph Clients["Clients (Willow Hijau · Plus Jakarta Sans)"]
-        Web["Web App (React 19 + Vite 8 + matrix-js-sdk)"]
-        Android["Android App (Kotlin Compose APK v6.0)"]
+        Web["Web App (React 19 + Vite 8 + willowApiAdapter)"]
+        Android["Android App (Kotlin Compose · OkHttp REST + WS)"]
     end
 
     subgraph Edge["VPS Edge (79.182.32.155 · Ubuntu 24.04)"]
@@ -264,8 +264,7 @@ flowchart TB
 
     subgraph Services["Docker Compose Network (/opt/willow-v6/infra)"]
         WebC["willow-v6-web (:3100)"]
-        Synapse["willow-v6-synapse (:8008)"]
-        Auth["willow-v6-auth (:4100)"]
+        API["willow-v6-api (:4000 REST · :4001 WS)"]
         StreamTok["willow-v6-stream-token (:4200)"]
         PG[("willow-v6-postgres (PG 16)")]
         Redis[("willow-v6-redis (Redis 7)")]
@@ -274,67 +273,66 @@ flowchart TB
     subgraph Cloud["External Cloud APIs"]
         StreamCloud["Stream Video Edge (App 1741762)"]
         PostHog["PostHog Cloud (masked)"]
-        Google["Google OAuth 2.0 (OIDC)"]
     end
 
     Web --> Nginx
     Android --> Nginx
     Nginx -->|"/"| WebC
-    Nginx -->|"/_matrix, /_synapse/client"| Synapse
-    Nginx -->|"/api/auth/*"| Auth
+    Nginx -->|"/v1/*"| API
+    Nginx -->|"/ws"| API
     Nginx -->|"/api/stream/*"| StreamTok
-    Synapse --> PG
-    Synapse --> Redis
-    Synapse -.->|"OIDC SSO"| Google
+    API --> PG
+    API --> Redis
     Web -->|"WebRTC Media"| StreamCloud
     StreamTok -->|"Sign JWT & Provision"| StreamCloud
     Web -.->|"Masked Events"| PostHog
 ```
 
-### 1. Messaging Real-Time & Media Sync (`matrix-js-sdk` → Synapse → PostgreSQL + Redis)
-- Klien Web menggunakan **`matrix-js-sdk` v45** (bukan polling manual) untuk membuka long-polling `/sync` ke Synapse.
-- Setiap pesan (`m.room.message`), indikator mengetik, *read receipt*, reaksi emoji (`m.reaction`), sematan (`m.room.pinned_events`), dan event kustom Willow (`id.willow.room.kind`, `id.willow.privacy_mode`, `id.willow.task`) disimpan ke **PostgreSQL 16** dan didistribusikan cepat lewat **Redis 7**.
-- Lampiran gambar/PDF (hingga 50 MB) diunggah ke Matrix Media Store (`/data/media_store`) dengan URI `mxc://`.
+### 1. Messaging Real-Time & Auth (`/v1` REST + `/ws` WebSocket)
+- Web (`apps/web/src/lib/willowApiAdapter.ts`) dan Android (`WillowApiClient.kt` + `WillowRealtimeClient.kt`) berkomunikasi ke satu backend NestJS `/v1` + `/ws`.
+- Refresh token menggunakan pola **single-flight** (tidak menghapus sesi pada error sementara `5xx`/`429`, hanya pada `401`/`403` eksplisit).
+- **WebSocket Auth:** Gateway `apps/api/src/realtime/realtime.gateway.ts` memprioritaskan header `Authorization: Bearer <accessToken>` (dipakai Android terbaru agar token tidak muncul di URL/log proxy), dengan fallback `?token=` khusus browser WebSocket API & APK lama. Koneksi tanpa token atau sesi tidak aktif langsung ditutup dengan close code **`4401`**.
+- *Catatan Keamanan:* Pesan saat ini memakai isolasi privasi aplikasi (`PRIVATE_ROOM` vs `AI_WORKSPACE`), **bukan** full E2EE Signal/MLS.
 
-### 2. Login QR Willow Lintas Perangkat (Matrix MSC3882 `m.login.token`)
+### 2. Login QR Willow Lintas Perangkat (Redis 120s + Pertahanan QRLJacking)
 ```mermaid
 sequenceDiagram
     participant NewWeb as Browser Baru (Belum Login)
-    participant Auth as willow-v6-auth (:4100)
+    participant API as willow-v6-api (:4000)
+    participant Redis as willow-v6-redis
     participant Phone as Perangkat Sudah Login
-    participant Synapse as Matrix Synapse (:8008)
 
-    NewWeb->>Auth: POST /api/auth/qr/create
-    Auth-->>NewWeb: { challengeId, pairCode, secret, qrPayload }
-    NewWeb->>NewWeb: Render QR Hijau + Kode 6 Karakter (XXX-XXX)
-    Phone->>Auth: GET /api/auth/qr/inspect/:pairCode
-    Auth-->>Phone: { deviceLabel, status: pending } (tanpa secret)
-    Phone->>Synapse: POST /_matrix/client/v1/login/get_token
-    Synapse-->>Phone: { login_token }
-    Phone->>Auth: POST /api/auth/qr/approve { loginToken, userId, homeserverUrl }
-    NewWeb->>Auth: GET /api/auth/qr/status/:id?secret=... (polling 1.5s)
-    Auth-->>NewWeb: { status: approved, loginToken } (dihapus single-use!)
-    NewWeb->>Synapse: POST /_matrix/client/v3/login { type: m.login.token }
-    Synapse-->>NewWeb: { access_token, user_id, device_id }
+    NewWeb->>API: POST /v1/auth/qr/create { deviceLabel }
+    API->>Redis: Simpan UUID challenge + pairCode 6 char (TTL 120s) + createdAt + userAgent
+    API-->>NewWeb: { challengeId, pairCode, secret, qrPayload, createdAt, expiresAt }
+    NewWeb->>NewWeb: Render QR + Kode 6 Karakter (XXX-XXX, tanpa 0/1/I/O)
+    Phone->>API: GET /v1/auth/qr/inspect?codeOrId=... (Bearer token, rate-limited)
+    API-->>Phone: { deviceLabel, userAgent, ip, createdAt, expiresAt }
+    Phone->>API: POST /v1/auth/qr/approve { codeOrId } (konfirmasi eksplisit)
+    API->>Redis: Ubah status → approved & HAPUS qr_pair instan (single-use)
+    NewWeb->>API: GET /v1/auth/qr/status?id=...&secret=...
+    API-->>NewWeb: { status: approved, auth } & HAPUS challenge (single-use)
 ```
+- Client (`apps/web/src/lib/qrValidation.ts`) memvalidasi UUID kanonis, memeriksa `url.origin` terhadap `https://web.willowchat.biz.id`, dan membatasi `localhost` hanya saat `DEV`.
+- Server (`QrAuthService`) menegakkan format ketat (`400 QR_INVALID_FORMAT` untuk `ABC-123` atau URL mentah), TTL **120 detik**, invalidasi instan `pairCode` saat `approve`/`reject`, dan *rate limit* per user & IP.
 
-### 3. Nomor Telepon Seluruh Dunia & OTP Server (`willow-v6-auth`)
-- Pengguna memilih dari **200+ negara & wilayah** (`apps/web/src/data/countries.ts`) dengan normalisasi otomatis ke format standar **ITU-T E.164** (`^\+[1-9]\d{6,14}$`).
-- Server membuat kode acak 6 digit via `crypto.randomInt`, menyimpannya dalam bentuk **HMAC-SHA256**, membatasi **5 percobaan salah**, dan menerapkan *cooldown resend* **30 detik**.
-- Saat `OTP_EXSENDER_URL` & `OTP_EXSENDER_API_KEY` belum dipasang, service berjalan pada mode **`sandbox_preview`** yang tetap memverifikasi ke server (tanpa hardcoded OTP).
+### 3. Nomor Telepon Seluruh Dunia & OTP Server
+- Pengguna memilih dari **200+ negara & wilayah** (`apps/web/src/data/countries.ts`) dengan normalisasi **ITU-T E.164**.
+- Pada mode staging saat ini `OTP_PROVIDER=console` digunakan (tanpa bypass hardcoded di kode).
 
-### 4. Voice & Video Calling (`Stream Video App 1741762` + `willow-v6-stream-token`)
+### 4. Matriks Otorisasi & Hierarki Role (`apps/api/src/authz/`)
+- `resolveGroupRole()` mewajibkan daftar `participantIds` aktif dan mengembalikan `null` untuk non-anggota (termasuk `createdById` legacy yang sudah keluar).
+- Semua helper `*Allows()` fail-closed (`?.includes(action) ?? false`) terhadap `null` maupun role tak dikenal.
+- `canManageMember(actor, target, newRole?)` mencegah `ADMIN` menghapus `OWNER` atau sesama `ADMIN`, serta mencegah promosi ke `OWNER`, baik di `OrganizationsService.removeMember()` maupun `GroupsService.removeMember()` / `changeRole()`.
+
+### 5. Voice & Video Calling (`Stream Video App 1741762` + `willow-v6-stream-token`)
 - Saat pengguna menekan tombol panggilan suara/video, Web memanggil `POST /api/stream/token` ke VPS.
-- `willow-v6-stream-token` melakukan `upsertUsers` ke Stream dan menandatangani **JWT HS256** (berlaku 1 jam) menggunakan `STREAM_API_SECRET` yang hanya tersimpan di `.env` VPS (`chmod 600`).
-- Stream Call Type `default` telah di-provision **live (`HTTP 200`)** untuk **recording 1080p**, **transcription & closed captions**, **noise cancellation**, **screen sharing**, **HLS & RTMP broadcasting**, dan **SIP phone dial-in**.
+- `willow-v6-stream-token` melakukan `upsertUsers` ke Stream dan menandatangani **JWT HS256** menggunakan `STREAM_API_SECRET` yang hanya tersimpan di `.env` VPS (`chmod 600`).
+- Mendukung **recording 1080p**, **transcription & closed captions**, **noise cancellation**, **screen sharing**, **HLS & RTMP broadcasting**, dan **SIP phone dial-in**.
 
-### 5. Isolasi Privasi (`PRIVATE_ROOM` vs `AI_WORKSPACE`) & PostHog
-- Ruang bertipe `PRIVATE_ROOM` atau pesan dengan `id.willow.exclude_ai: true` **diblokir** dari AI Workbuddy dan Catch Up.
-- Analitik **PostHog** membungkus aplikasi dengan `<PostHogProvider>`, mengaktifkan `session_recording: { maskAllInputs: true }`, serta membaca konfigurasi publik secara runtime dari `GET /api/auth/public-config`.
-
-### 6. Sign in with Google (Audit `willow-hijau` → Matrix OIDC SSO)
-- Repo `willow-hijau` memiliki helper `AuthHelper.kt` berbasis **Firebase**, tetapi belum memiliki `google-services.json` maupun `default_web_client_id`.
-- Panduan lengkap integrasi **Google Sign-In ke Matrix Synapse OIDC SSO** tersedia di [`docs/GOOGLE_SIGNIN_INTEGRATION.md`](docs/GOOGLE_SIGNIN_INTEGRATION.md).
+### 6. Isolasi Privasi (`PRIVATE_ROOM` vs `AI_WORKSPACE`) & PostHog
+- Ruang bertipe `PRIVATE_ROOM` dipisahkan dari alur AI.
+- Analitik **PostHog** membungkus aplikasi dengan `<PostHogProvider>`, mengaktifkan `session_recording: { maskAllInputs: true }`, serta membaca konfigurasi publik dari `GET /v1/auth/public-config`.
 
 ---
 
@@ -342,23 +340,19 @@ sequenceDiagram
 
 ```mermaid
 erDiagram
-    USERS ||--o{ DEVICES : owns
-    USERS ||--o{ ROOM_MEMBERSHIPS : joins
-    ROOMS ||--o{ ROOM_MEMBERSHIPS : contains
-    ROOMS ||--o{ EVENTS : stores
-    ACCOUNT ||--|| USERS : links_matrix
-    ACCOUNT ||--o{ SUBSCRIPTION : sponsors
-    ACCOUNT ||--o{ WORKSPACE_MEMBERSHIP : joins_ws
-    ACCOUNT ||--o{ RECORDING : owns
-    QUOTA_BUCKET ||--o{ QUOTA_RESERVATION : holds
-    RECORDING ||--o{ NOTE_JOB : processed_by
-    NOTE_JOB ||--o| QUOTA_RESERVATION : reserves_1_to_1
-    NOTE_JOB ||--o{ RESULT_ACL : controls
-    NOTE_JOB ||--o{ TASK : spawns
-    PAYMENT }o--|| SUBSCRIPTION : activates
+    USERS ||--o{ SESSIONS : owns
+    USERS ||--o{ DEVICES : registers
+    USERS ||--o{ ORGANIZATION_MEMBERS : joins_org
+    ORGANIZATIONS ||--o{ WORKSPACES : contains
+    WORKSPACES ||--o{ CONVERSATIONS : hosts
+    USERS ||--o{ CONVERSATION_MEMBERS : joins_room
+    CONVERSATIONS ||--o{ MESSAGES : stores
+    CONVERSATIONS ||--o| GROUPS : extends
+    GROUPS ||--o{ GROUP_MEMBERS : assigns_role
+    USERS ||--o{ TASKS : assigned
 ```
 
-> 👉 Lihat **seluruh 22 spesifikasi tabel lengkap, invariant transaksi atomik, dan skema DBML siap tempel untuk [dbdiagram.io](https://dbdiagram.io)** di [**`docs/ERD.md`**](docs/ERD.md).
+> 👉 Lihat spesifikasi domain & skema DBML lengkap di [**`docs/ERD.md`**](docs/ERD.md) dan skema aktif Prisma di `packages/database/prisma/schema.prisma`.
 
 ---
 
@@ -368,16 +362,15 @@ erDiagram
 - **Host:** `willow-staging-01` (Ubuntu 24.04 LTS · Region Jakarta)
 - **Direktori Aplikasi:** `/opt/willow-v6/`
 - **File Rahasia:** `/opt/willow-v6/infra/.env` (`chmod 600`, **tidak pernah di-commit ke Git**)
-- **Isolasi Situs Lain:** Situs lain pada VPS (seperti `games.willkincapital.com`) **tidak disentuh** dan terpisah penuh di konfigurasi Nginx sendiri.
+- **Isolasi Situs Lain:** Situs lain pada VPS (`games.willkincapital.com`) **tidak disentuh** dan terpisah penuh di konfigurasi Nginx sendiri.
 
-### Daftar Container Docker (`docker-compose.vps.yml`)
+### Daftar Container Docker (5 Container Aktif)
 
 | Container | Image | Port Internal | Fungsi |
 |---|---|---|---|
-| `willow-v6-postgres` | `postgres:16-alpine` | `5432/tcp` (internal) | Database Matrix Synapse & ledger |
-| `willow-v6-redis` | `redis:7-alpine` | `6379/tcp` (internal) | Pub/sub & caching Synapse |
-| `willow-v6-synapse` | `ghcr.io/element-hq/synapse:latest` | `127.0.0.1:8008` | Homeserver Matrix v1.20 |
-| `willow-v6-auth` | `infra-auth` (Node 22 Alpine) | `127.0.0.1:4100` | QR Willow Login relay, OTP E.164 & public-config |
+| `willow-v6-postgres` | `postgres:16-alpine` | `5432/tcp` (internal) | Database PostgreSQL 16 (`willow`) |
+| `willow-v6-redis` | `redis:7-alpine` | `6379/tcp` (internal) | Cache, QR challenge & rate limiting |
+| `willow-v6-api` | `infra-api` (NestJS Node 20) | `127.0.0.1:4000` (REST) · `:4001` (WS) | Backend REST `/v1` & WebSocket `/ws` |
 | `willow-v6-stream-token` | `infra-stream-token` (Node 22 Alpine) | `127.0.0.1:4200` | Penandatangan JWT & provisioning Stream Video |
 | `willow-v6-web` | `infra-web` (Nginx Alpine SPA) | `127.0.0.1:3100` | Frontend Willow Web (`React 19 + Vite 8`) |
 
@@ -385,9 +378,8 @@ erDiagram
 
 | Path | Target | Catatan |
 |---|---|---|
-| `/.well-known/matrix/client` | JSON statis | Discovery homeserver Matrix |
-| `/_matrix`, `/_synapse/client` | `http://127.0.0.1:8008` | Client-Server API, Media (50 MB), & OIDC callback |
-| `/api/auth/` | `http://127.0.0.1:4100` | QR Willow, OTP internasional & `/public-config` |
+| `/v1/` | `http://127.0.0.1:4000` | REST API NestJS |
+| `/ws` | `http://127.0.0.1:4001` | WebSocket Realtime Gateway |
 | `/api/stream/` | `http://127.0.0.1:4200` | Token JWT & provisioning Stream Video |
 | `/download/` | `/opt/willow-v6/downloads/` | Distribusi APK Android (`Content-Disposition: attachment`) |
 | `/` | `http://127.0.0.1:3100` | Willow Web SPA |
@@ -395,16 +387,12 @@ erDiagram
 ### Perintah Update & Verifikasi Produksi
 
 ```bash
-# 1. Tarik perubahan terbaru & rebuild dengan .env produksi
-cd /opt/willow-v6 && git pull origin main
-docker compose --env-file /opt/willow-v6/infra/.env -f /opt/willow-v6/infra/docker-compose.vps.yml up -d --build
+# 1. Tarik perubahan terbaru & rebuild service terkait
+git -C /opt/willow-v6 pull origin main
+docker compose --env-file /opt/willow-v6/infra/.env -f /opt/willow-v6/infra/docker-compose.vps.yml up -d --build api web
 
-# 2. Cek status seluruh layanan
-docker compose -f /opt/willow-v6/infra/docker-compose.vps.yml ps
-
-# 3. Verifikasi endpoint live
-curl -sf https://web.willowchat.biz.id/_matrix/client/versions | head -c 120
-curl -sf https://web.willowchat.biz.id/api/auth/health
+# 2. Verifikasi endpoint live
+curl -sf https://web.willowchat.biz.id/v1/health/ready
 curl -sf https://web.willowchat.biz.id/api/stream/health
 curl -sI https://web.willowchat.biz.id/download/willow-v6.apk | head -n 5
 ```
@@ -416,18 +404,23 @@ curl -sI https://web.willowchat.biz.id/download/willow-v6.apk | head -n 5
 ```text
 willow-v6/
 ├── apps/
-│   ├── web/                       # React 19 + Vite 8 + matrix-js-sdk + Stream Video + PostHog
-│   └── android/                   # Kotlin Jetpack Compose (Gradle) · tema & font Willow Hijau
+│   ├── api/                       # NestJS REST (/v1) + WebSocket (/ws) + OpenAPI + Vitest
+│   ├── web/                       # React 19 + Vite 8 + willowApiAdapter + Stream Video + PostHog
+│   └── android/                   # Kotlin Jetpack Compose (Gradle) · OkHttp REST/WS · Willow Hijau
+├── packages/
+│   ├── config/                    # Validasi environment (@willow/config)
+│   ├── database/                  # Prisma schema & migrasi berversi (@willow/database)
+│   └── types/                     # Kontrak & Zod schema bersama (@willow/types)
 ├── services/
-│   ├── willow-auth/               # QR Login Relay (MSC3882) + Worldwide E.164 OTP + public-config
 │   └── stream-token/              # Stream Video JWT Token & Call Type Provisioner (App 1741762)
 ├── infra/
-│   ├── docker-compose.yml         # Stack lokal/template (postgres, redis, synapse, web, auth, stream-token)
-│   └── deploy-vps.sh              # Script bootstrap Synapse
+│   ├── docker-compose.yml         # Template lokal
+│   ├── Caddyfile                  # Template reverse proxy
+│   └── deploy-vps.sh              # Script bootstrap VPS
 └── docs/
     ├── FSD_95_SCREENS.md          # FSD lengkap 107 layar + API + Error Catalog + RTM
-    ├── ERD.md                     # ERD Mermaid + 22 tabel + DBML untuk dbdiagram.io
-    ├── GOOGLE_SIGNIN_INTEGRATION.md # Audit willow-hijau & panduan Matrix OIDC SSO
+    ├── ERD.md                     # ERD Mermaid + spesifikasi tabel + DBML
+    ├── GOOGLE_SIGNIN_INTEGRATION.md # Audit willow-hijau & rencana OAuth
     ├── STREAM_VIDEO_INTEGRATION.md  # Dokumentasi fitur Stream Video App 1741762
     ├── PRD.md                     # Product Requirements Document dasar
     ├── reference-html/            # Master referensi HTML (willow-membership-beta.html)
@@ -438,9 +431,13 @@ willow-v6/
 
 ---
 
-## 💻 Pengembangan Lokal
+## 💻 Pengembangan & Pengujian Lokal
 
 ```bash
+# Backend API (typecheck, build, pure unit tests)
+pnpm --filter @willow/api typecheck && pnpm --filter @willow/api build
+cd apps/api && pnpm exec vitest run test/authz-actions.spec.ts test/qr-auth.spec.ts test/openapi-contract.spec.ts test/realtime-contract.spec.ts
+
 # Web App
 cd apps/web
 npm install
@@ -450,10 +447,25 @@ npm run build     # vite build
 
 # Android App
 cd apps/android
-./gradlew testDebugUnitTest assembleDebug --no-daemon
+./gradlew testDebugUnitTest --tests "com.willow.app.network.WillowApiClientTest" --no-daemon
 
-# Stream Token & Auth Services
-node services/willow-auth/server.mjs
+# Stream Token Service
 node services/stream-token/server.mjs
 ```
+
+---
+
+## ✅ Status QA Saat Ini
+
+- **Teruji Otomatis & Smoke Test Live:**
+  - `apps/api`: `typecheck`, `build`, `openapi-contract.spec.ts` (4/4), `qr-auth.spec.ts` (6/6), `realtime-contract.spec.ts` (2/2), `authz-actions.spec.ts` (9/9) — **21/21 PASS**.
+  - `apps/web`: `npm run lint && npm run build` — **exit 0**; uji edge case `validateQrInput` — **13/13 PASS**.
+  - `apps/android`: `WillowApiClientTest` (single-flight latch, WS `UNDISPATCHED`, standalone close `4401`, Bearer header, timeouts, expiry fixtures) — **17/17 PASS**.
+  - **Live Browser QA (`https://web.willowchat.biz.id`, Desktop 1280×712 & Mobile 390×844):** Welcome screen, pemilih 219 negara (`+62` s.d. global), QR Willow Login (`CBU-C4B`, gambar QR 234×234, countdown aktif mulai `120 detik`), dan nol console error JS.
+  - **Live API/WS Smoke Test (VPS):** `/v1/health/ready` (`database: ok`, `rateLimiting: ok`), alur QR `create → inspect → approve → status → replay 404`, penolakan `ABC-123` & URL asing (`400`), WS `Authorization: Bearer` header & fallback `?token=` & reject tanpa token (`4401`), serta `games.willkincapital.com` tetap tidak tersentuh (`HTTP 302`).
+- **Belum Dijalankan / Pending:**
+  - QA E2E langsung di **2 HP fisik Android** (chat + panggilan suara/video + QR lintas perangkat).
+  - Rebuild & publikasi ulang APK download terbaru agar menyertakan WS `Authorization: Bearer` header.
+  - Tes integrasi DB (`authz-roles.spec.ts`, `groups.spec.ts`, `tenancy-api.spec.ts`) di CI dengan `TEST_DATABASE_URL` aktif.
+  - Konfigurasi key produksi **PostHog** (`phc_...`) dan provider SMS/WhatsApp OTP produksi.
 
