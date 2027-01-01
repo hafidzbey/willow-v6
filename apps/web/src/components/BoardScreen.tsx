@@ -15,10 +15,17 @@ interface BoardScreenProps {
 }
 
 const LANE_BORDER: Record<TaskStage, string> = {
-  Rencana: 'border-t-[#b7bdc8]',
-  Berjalan: 'border-t-willow-primary',
-  Review: 'border-t-willow-warning',
-  Selesai: 'border-t-[#53b888]',
+  Rencana: 'border-t-willow-todo',
+  Berjalan: 'border-t-willow-progress',
+  Review: 'border-t-willow-review',
+  Selesai: 'border-t-willow-done',
+}
+
+const LANE_BADGE: Record<TaskStage, string> = {
+  Rencana: 'bg-willow-todo-bg text-willow-todo',
+  Berjalan: 'bg-willow-progress-bg text-willow-progress',
+  Review: 'bg-willow-review-bg text-willow-review',
+  Selesai: 'bg-willow-done-bg text-willow-done',
 }
 
 export function BoardScreen({
@@ -111,11 +118,13 @@ export function BoardScreen({
             return (
               <div
                 key={stage}
-                className={`flex min-w-[248px] flex-1 snap-start flex-col gap-2 rounded-2xl border-t-4 bg-white p-3 shadow-[0_2px_8px_rgba(17,34,24,0.04)] ${LANE_BORDER[stage]}`}
+                className={`flex min-w-[248px] flex-1 snap-start flex-col gap-2 rounded-2xl border-t-4 bg-white p-3 shadow-[0_2px_8px_rgba(13,31,21,0.05)] ${LANE_BORDER[stage]}`}
               >
-                <div className="flex justify-between text-[13px] font-bold text-willow-ink">
+                <div className="flex items-center justify-between text-[13px] font-bold text-willow-ink">
                   <span>{stage}</span>
-                  <span>{items.length}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${LANE_BADGE[stage]}`}>
+                    {items.length}
+                  </span>
                 </div>
 
                 {items.length > 0 ? (

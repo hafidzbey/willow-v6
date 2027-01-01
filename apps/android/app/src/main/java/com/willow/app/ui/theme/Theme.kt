@@ -23,26 +23,26 @@ import com.willow.app.R
 
 val WillowIris = Color(0xFF00C853)
 val WillowGreenDark = Color(0xFF0B7A3E)
-val WillowWordmarkGreen = Color(0xFF084C28)
+val WillowWordmarkGreen = Color(0xFF064E27)
 val WillowIrisLight = Color(0xFF2EE678)
 val WillowIrisSoftLight = Color(0xFFE8FBEF)
-val WillowIrisSoftDark = Color(0xFF0E2B1A)
-val DeepInk = Color(0xFF111318)
-val WillowWhite = Color(0xFFFAFAF8)
-val Cloud = Color(0xFFF1F2F4)
-val NewLeaf = Color(0xFFBDF564)
-val LeafInk = Color(0xFF2D6A1E)
-val LeafSoftLight = Color(0xFFEBF9DF)
-val LeafSoftDark = Color(0xFF1A2A14)
-val SignalBlue = Color(0xFF4BB8FF)
-val SignalSoftLight = Color(0xFFE6F4FF)
+val WillowIrisSoftDark = Color(0xFF132019)
+val DeepInk = Color(0xFF0D1F15)
+val WillowWhite = Color(0xFFFFFFFF)
+val Cloud = Color(0xFFF6FAF7)
+val NewLeaf = Color(0xFFD5F7E3)
+val LeafInk = Color(0xFF0B7A3E)
+val LeafSoftLight = Color(0xFFE8FBEF)
+val LeafSoftDark = Color(0xFF1B2D23)
+val SignalBlue = Color(0xFF1D6CE0)
+val SignalSoftLight = Color(0xFFEBF4FF)
 val SignalSoftDark = Color(0xFF132433)
-val AlertCoral = Color(0xFFFF665F)
-val CoralSoftLight = Color(0xFFFFECEB)
+val AlertCoral = Color(0xFFEF4444)
+val CoralSoftLight = Color(0xFFFEE2E2)
 val CoralSoftDark = Color(0xFF331817)
-val Amber = Color(0xFFFFB020)
-val AmberTextLight = Color(0xFF9A6B00)
-val AmberSoftLight = Color(0xFFFFF4DC)
+val Amber = Color(0xFFD99100)
+val AmberTextLight = Color(0xFFD99100)
+val AmberSoftLight = Color(0xFFFFF8E1)
 val AmberSoftDark = Color(0xFF2D2310)
 val SuccessGreen = Color(0xFF00C853)
 
@@ -72,10 +72,10 @@ private val LightExtendedColors = WillowExtendedColors(
     bg = WillowWhite,
     surface = Color(0xFFFFFFFF),
     sunken = Cloud,
-    border = Color(0xFFE4E5E9),
+    border = Color(0xFFE2ECE6),
     text = DeepInk,
-    muted = Color(0xFF5B606B),
-    faint = Color(0xFF868B95),
+    muted = Color(0xFF54685D),
+    faint = Color(0xFF83968B),
     accent = WillowIris,
     accentSoft = WillowIrisSoftLight,
     leafSoft = LeafSoftLight,
@@ -83,20 +83,20 @@ private val LightExtendedColors = WillowExtendedColors(
     amberSoft = AmberSoftLight,
     amberText = AmberTextLight,
     coralSoft = CoralSoftLight,
-    coralText = Color(0xFFC5322B),
+    coralText = AlertCoral,
     signalSoft = SignalSoftLight,
-    signalText = Color(0xFF0A6FB3),
+    signalText = SignalBlue,
     onlineDot = SuccessGreen,
 )
 
 private val DarkExtendedColors = WillowExtendedColors(
-    bg = Color(0xFF0E1014),
-    surface = Color(0xFF181A20),
-    sunken = Color(0xFF14161C),
-    border = Color(0xFF262932),
-    text = Color(0xFFF5F5F3),
-    muted = Color(0xFF969AA4),
-    faint = Color(0xFF6E737E),
+    bg = Color(0xFF0B140F),
+    surface = Color(0xFF132019),
+    sunken = Color(0xFF1B2D23),
+    border = Color(0xFF1B2D23),
+    text = Color(0xFFECF6F0),
+    muted = Color(0xFFA0B6A9),
+    faint = Color(0xFF738B7D),
     accent = WillowIrisLight,
     accentSoft = WillowIrisSoftDark,
     leafSoft = LeafSoftDark,
@@ -116,42 +116,42 @@ private val LightColorScheme = lightColorScheme(
     primary = WillowIris,
     onPrimary = Color.White,
     primaryContainer = WillowIrisSoftLight,
-    onPrimaryContainer = WillowGreenDark,
+    onPrimaryContainer = WillowWordmarkGreen,
     secondary = SignalBlue,
-    onSecondary = DeepInk,
+    onSecondary = Color.White,
     tertiary = NewLeaf,
-    onTertiary = DeepInk,
+    onTertiary = WillowWordmarkGreen,
     background = WillowWhite,
     onBackground = DeepInk,
     surface = Color.White,
     onSurface = DeepInk,
     surfaceVariant = Cloud,
-    onSurfaceVariant = Color(0xFF5B606B),
-    outline = Color(0xFFE4E5E9),
-    outlineVariant = Color(0xFFD5D7DD),
+    onSurfaceVariant = Color(0xFF54685D),
+    outline = Color(0xFFE2ECE6),
+    outlineVariant = Color(0xFFD5F7E3),
     error = AlertCoral,
     onError = Color.White,
     errorContainer = CoralSoftLight,
-    onErrorContainer = Color(0xFFC5322B),
+    onErrorContainer = AlertCoral,
 )
 
 private val DarkColorScheme = darkColorScheme(
     primary = WillowIrisLight,
-    onPrimary = Color(0xFF0E1014),
+    onPrimary = Color(0xFF064E27),
     primaryContainer = WillowIrisSoftDark,
-    onPrimaryContainer = Color(0xFFB7F7CE),
+    onPrimaryContainer = Color(0xFFE8FBEF),
     secondary = SignalBlue,
-    onSecondary = DeepInk,
+    onSecondary = Color.White,
     tertiary = NewLeaf,
-    onTertiary = DeepInk,
-    background = Color(0xFF0E1014),
-    onBackground = Color(0xFFF5F5F3),
-    surface = Color(0xFF181A20),
-    onSurface = Color(0xFFF5F5F3),
-    surfaceVariant = Color(0xFF14161C),
-    onSurfaceVariant = Color(0xFF969AA4),
-    outline = Color(0xFF262932),
-    outlineVariant = Color(0xFF333742),
+    onTertiary = WillowWordmarkGreen,
+    background = Color(0xFF0B140F),
+    onBackground = Color(0xFFECF6F0),
+    surface = Color(0xFF132019),
+    onSurface = Color(0xFFECF6F0),
+    surfaceVariant = Color(0xFF1B2D23),
+    onSurfaceVariant = Color(0xFFA0B6A9),
+    outline = Color(0xFF1B2D23),
+    outlineVariant = Color(0xFF284234),
     error = AlertCoral,
     onError = Color.White,
     errorContainer = CoralSoftDark,
@@ -159,11 +159,11 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 val InterFontFamily = FontFamily(
-    Font(R.font.inter, FontWeight.Light),
-    Font(R.font.inter, FontWeight.Normal),
-    Font(R.font.inter, FontWeight.Medium),
-    Font(R.font.inter, FontWeight.SemiBold),
-    Font(R.font.inter, FontWeight.Bold),
+    Font(R.font.plus_jakarta_sans, FontWeight.Light),
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
 )
 
 val WillowTypography = Typography(

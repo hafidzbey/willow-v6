@@ -1,22 +1,34 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --color-willow-primary: #00C853;
+  --color-willow-icon: #09B954;
   --color-willow-dark: #0B7A3E;
-  --color-willow-wordmark: #084C28;
+  --color-willow-wordmark: #064E27;
   --color-willow-light: #E8FBEF;
+  --color-willow-mint: #D5F7E3;
   --color-willow-soft: #E8FBEF;
-  --color-willow-soft-text: #0B7A3E;
-  --color-willow-outline: #E8ECEA;
-  --color-willow-bubble-out: #DDF7E7;
+  --color-willow-soft-text: #064E27;
+  --color-willow-outline: #E2ECE6;
+  --color-willow-border: #E2ECE6;
+  --color-willow-bubble-out: #DCFBE8;
   --color-willow-bubble-in: #F2F4F3;
-  --color-willow-ink: #111B15;
-  --color-willow-muted: #66756C;
-  --color-willow-border: #E8ECEA;
+  --color-willow-ink: #0D1F15;
+  --color-willow-muted: #54685D;
+  --color-willow-tertiary: #83968B;
   --color-willow-bg: #FFFFFF;
-  --color-willow-surface: #F7F9F8;
-  --color-willow-danger: #E53935;
+  --color-willow-surface: #F6FAF7;
+  --color-willow-danger: #EF4444;
+  --color-willow-warning: #D99100;
+  --color-willow-todo: #5B6470;
+  --color-willow-todo-bg: #F3F4F6;
+  --color-willow-progress: #1D6CE0;
+  --color-willow-progress-bg: #EBF4FF;
+  --color-willow-review: #D99100;
+  --color-willow-review-bg: #FFF8E1;
+  --color-willow-done: #0B7A3E;
+  --color-willow-done-bg: #E8FBEF;
 }
 
 * {
@@ -31,7 +43,7 @@ body,
   margin: 0;
   font-family: var(--font-sans);
   background-color: #FFFFFF;
-  color: #111B15;
+  color: #0D1F15;
 }
 
 /* Smooth custom scrollbar */
@@ -40,6 +52,6 @@ body,
   height: 4px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(17, 27, 21, 0.14);
+  background: rgba(13, 31, 21, 0.14);
   border-radius: 9999px;
 }
