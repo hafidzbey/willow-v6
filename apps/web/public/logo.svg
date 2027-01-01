@@ -1,8 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
-      <defs>
-        <linearGradient id="bg" x1="160" y1="64" x2="850" y2="960" gradientUnits="userSpaceOnUse"><stop stop-color="#25d366"/><stop offset=".5" stop-color="#078744"/><stop offset="1" stop-color="#087f43"/></linearGradient>
-        <filter id="shadow" x="60" y="80" width="904" height="904" filterUnits="userSpaceOnUse"><feDropShadow dx="0" dy="36" stdDeviation="34" flood-color="#07552c" flood-opacity=".28"/></filter>
-      </defs>
-      <g filter="url(#shadow)"><rect x="112" y="96" width="800" height="800" rx="190" fill="url(#bg)"/></g>
-      <path d="M280 338 396 676 512 338 628 676 744 338" stroke="#FAFAF8" stroke-width="82" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 148 148" width="512" height="512" role="img" aria-label="willow">
+<defs><linearGradient id="green" x2="0" y2="1"><stop stop-color="#00D54A"/><stop offset=".55" stop-color="#00AA43"/><stop offset="1" stop-color="#00C853"/></linearGradient></defs>
+<rect width="148" height="148" rx="37" fill="url(#green)"/>
+<path fill="white" fill-rule="evenodd" d="M74 58 C63 47 56 43 45 44 C27 44 14 61 17 78 C20 94 34 108 49 107 C59 107 67 101 74 96 C82 103 90 107 99 107 C115 107 128 92 131 76 C133 59 120 44 102 44 C91 43 83 48 74 58 Z M74 76 C79 76 85 67 92 63 C103 56 117 63 114 76 C111 89 101 95 91 89 C83 85 80 78 74 78 C68 78 64 86 56 89 C46 95 37 88 34 76 C31 63 45 56 56 63 C64 68 69 76 74 76 Z"/>
+</svg>

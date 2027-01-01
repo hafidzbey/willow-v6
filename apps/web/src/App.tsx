@@ -2,8 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AuthScreen } from './components/AuthScreen'
 import { ChatsScreen } from './components/ChatsScreen'
 import { ChatDetailScreen } from './components/ChatDetailScreen'
+import { WorkScreen } from './components/WorkScreen'
+import { AiWorkbuddyScreen } from './components/AiWorkbuddyScreen'
+import { CallsScreen } from './components/CallsScreen'
+import { MeScreen } from './components/MeScreen'
+import { BottomNav } from './components/BottomNav'
 import { BoardScreen } from './components/BoardScreen'
-import { TodoHubScreen } from './components/TodoHubScreen'
 import { AssistantScreen } from './components/AssistantScreen'
 import {
   DailySheet,
@@ -12,7 +16,7 @@ import {
   NewTaskSheet,
 } from './components/Sheets'
 import { apiCall, setUnauthorizedHandler } from './lib/api'
-import { createUuid, todayWita } from './lib/helpers'
+import { createUuid, roomUnread, todayWita } from './lib/helpers'
 import type {
   AssistantResult,
   ChatRoom,
@@ -23,7 +27,6 @@ import type {
   TaskPriority,
   TaskProposal,
   TaskStage,
-  TodoFilter,
 } from './types'
 
 function sortRooms(list: ChatRoom[]): ChatRoom[] {
@@ -35,7 +38,6 @@ function sortRooms(list: ChatRoom[]): ChatRoom[] {
 }
 
 export default function App() {
-  const [expanded, setExpanded] = useState(false)
   const [screen, setScreen] = useState<Screen>('loading')
   const [me, setMe] = useState<string | null>(null)
   const [rooms, setRooms] = useState<ChatRoom[]>([])
@@ -43,9 +45,9 @@ export default function App() {
   const [activeRoom, setActiveRoom] = useState<ChatRoom | null>(null)
 
   const [search, setSearch] = useState('')
-  const [todoFilter, setTodoFilter] = useState<TodoFilter>('mine')
   const [boardTodayOnly, setBoardTodayOnly] = useState(false)
   const [excludeFromAi, setExcludeFromAi] = useState(false)
+  const [activeCall, setActiveCall] = useState<{ name: string; kind: 'voice' | 'video' } | null>(null)
 
   const [askResult, setAskResult] = useState<AssistantResult | null>(null)
   const [proposals, setProposals] = useState<TaskProposal[]>([])
@@ -74,6 +76,7 @@ export default function App() {
     setRoomId(null)
     setActiveRoom(null)
     setModal(null)
+    setActiveCall(null)
     setScreen('auth')
   }, [])
 
@@ -117,11 +120,8 @@ export default function App() {
     apiCall<string | null>('me')
       .then((user) => {
         if (cancelled) return
-        if (user) {
-          void enterApp(user)
-        } else {
-          setScreen('auth')
-        }
+        if (user) void enterApp(user)
+        else setScreen('auth')
       })
       .catch(() => {
         if (!cancelled) setScreen('auth')
@@ -159,11 +159,14 @@ export default function App() {
     [syncRooms, toast]
   )
 
-  const refreshActiveRoom = useCallback(async (id: string) => {
-    const opened = await apiCall<ChatRoom>('open', { id }, meRef.current)
-    setActiveRoom(opened)
-    void syncRooms(true)
-  }, [syncRooms])
+  const refreshActiveRoom = useCallback(
+    async (id: string) => {
+      const opened = await apiCall<ChatRoom>('open', { id }, meRef.current)
+      setActiveRoom(opened)
+      void syncRooms(true)
+    },
+    [syncRooms]
+  )
 
   const handleAuthenticate = async (
     op: 'login' | 'register',
@@ -378,26 +381,26 @@ export default function App() {
     end: '07:00',
   }
 
-  return (
-    <div className="flex h-dvh w-full items-center justify-center overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="fixed right-4 top-3.5 z-40 hidden cursor-pointer rounded-full border border-[#172b22]/12 bg-white/92 px-3 py-2 text-[12px] font-semibold leading-none text-willow-ink min-[520px]:inline-block"
-      >
-        {expanded ? 'Bingkai HP' : 'Perluas layar'}
-      </button>
+  const unreadTotal = me
+    ? rooms.reduce((sum, r) => sum + roomUnread(r, me), 0)
+    : 0
 
-      <div
-        className={`relative flex h-dvh w-full max-w-[430px] max-h-[900px] flex-col overflow-hidden bg-willow-bg shadow-[0_28px_80px_rgba(23,43,34,0.16),0_0_0_1px_rgba(23,43,34,0.06)] ${
-          expanded
-            ? 'min-[520px]:h-[94dvh] min-[520px]:max-w-[980px] min-[520px]:rounded-[22px] min-[520px]:border min-[520px]:border-willow-outline'
-            : 'min-[520px]:h-[min(92dvh,860px)] min-[520px]:rounded-[34px] min-[520px]:border-[8px] min-[520px]:border-[#16241d]'
-        }`}
-      >
+  const showBottomNav =
+    Boolean(me) &&
+    !activeCall &&
+    (screen === 'chats' ||
+      screen === 'work' ||
+      screen === 'ai' ||
+      screen === 'calls' ||
+      screen === 'me')
+
+  return (
+    <div className="flex h-dvh w-full justify-center bg-[#F4F7F5]">
+      <div className="relative flex h-dvh w-full max-w-[480px] flex-col overflow-hidden bg-white sm:border-x sm:border-willow-border sm:shadow-[0_12px_40px_rgba(17,27,21,0.06)]">
         {screen === 'loading' && (
-          <div className="flex flex-1 items-center justify-center px-4 py-9 text-center text-[14px] text-willow-muted">
-            Memuat Willow…
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-white">
+            <img src="/logo.svg" alt="willow" className="h-14 w-14 rounded-2xl" />
+            <span className="text-[13px] font-medium text-willow-muted">Memuat willow…</span>
           </div>
         )}
 
@@ -410,10 +413,46 @@ export default function App() {
             search={search}
             onSearchChange={setSearch}
             onOpenRoom={(id) => void openRoom(id)}
-            onOpenTodo={() => setScreen('todo')}
             onSync={() => void syncRooms(false).then(() => toast('Tersinkron'))}
-            onLogout={() => void handleLogout()}
             onNewChat={() => setModal({ type: 'newChat' })}
+            onOpenAi={() => setScreen('ai')}
+          />
+        )}
+
+        {screen === 'work' && me && (
+          <WorkScreen
+            me={me}
+            rooms={rooms}
+            onOpenRoom={(id) => void openRoom(id)}
+            onAddTask={() =>
+              setModal({ type: 'newTask', roomId: rooms[0]?.id || 'private' })
+            }
+            onOpenDaily={() => setModal({ type: 'daily' })}
+          />
+        )}
+
+        {screen === 'ai' && me && (
+          <AiWorkbuddyScreen
+            rooms={rooms}
+            onOpenRoom={(id) => void openRoom(id)}
+          />
+        )}
+
+        {screen === 'calls' && me && (
+          <CallsScreen
+            rooms={rooms}
+            activeCall={activeCall}
+            onStartCall={(name, kind) => setActiveCall({ name, kind })}
+            onEndCall={() => setActiveCall(null)}
+          />
+        )}
+
+        {screen === 'me' && me && (
+          <MeScreen
+            me={me}
+            onOpenWork={() => setScreen('work')}
+            onOpenAi={() => setScreen('ai')}
+            onLogout={() => void handleLogout()}
           />
         )}
 
@@ -430,7 +469,10 @@ export default function App() {
             onToggleConsent={(allow) => void handleToggleConsent(allow)}
             onSendMessage={handleSendMessage}
             onOpenMessageMenu={(msg) => setModal({ type: 'message', message: msg })}
-            onJumpRoom={(id) => void openRoom(id)}
+            onStartCall={(kind) => {
+              setActiveCall({ name: activeRoom.name, kind })
+              setScreen('calls')
+            }}
           />
         )}
 
@@ -448,19 +490,6 @@ export default function App() {
           />
         )}
 
-        {screen === 'todo' && me && (
-          <TodoHubScreen
-            me={me}
-            rooms={rooms}
-            filter={todoFilter}
-            onFilterChange={setTodoFilter}
-            onBack={() => setScreen('chats')}
-            onOpenDaily={() => setModal({ type: 'daily' })}
-            onOpenWorkspace={(id) => void openRoom(id)}
-            onAddPrivateTask={() => setModal({ type: 'newTask', roomId: 'private' })}
-          />
-        )}
-
         {screen === 'assistant' && me && activeRoom && (
           <AssistantScreen
             me={me}
@@ -471,6 +500,14 @@ export default function App() {
             onBack={() => setScreen('chat')}
             onAsk={handleAsk}
             onConfirmProposal={handleConfirmProposal}
+          />
+        )}
+
+        {showBottomNav && (
+          <BottomNav
+            active={screen}
+            unreadTotal={unreadTotal}
+            onNavigate={(next) => setScreen(next)}
           />
         )}
 
@@ -572,7 +609,7 @@ export default function App() {
         )}
 
         {snack && (
-          <div className="absolute bottom-[78px] left-4 right-4 z-50 rounded-xl bg-willow-ink px-3.5 py-2.5 text-center text-[13px] text-white shadow-[0_8px_20px_rgba(0,0,0,0.22)]">
+          <div className="absolute bottom-[74px] left-4 right-4 z-50 rounded-full bg-willow-ink px-4 py-2.5 text-center text-[13px] font-medium text-white shadow-lg">
             {snack}
           </div>
         )}

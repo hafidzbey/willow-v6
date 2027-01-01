@@ -25,6 +25,21 @@ export function unreadCount(room: ChatRoom, me: string): number {
   return Math.max(0, room.messages.length - (room.seen?.[me] || 0))
 }
 
+export const roomUnread = unreadCount
+
+export function formatChatTime(ts: number): string {
+  try {
+    const d = new Date(ts)
+    const now = new Date()
+    if (d.toDateString() === now.toDateString()) {
+      return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+    }
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' })
+  } catch {
+    return ''
+  }
+}
+
 export function allConsented(room: ChatRoom | null | undefined): boolean {
   if (!room || room.kind !== 'Workspace') return false
   return room.users.length > 0 && room.users.every((u) => room.yes.includes(u))

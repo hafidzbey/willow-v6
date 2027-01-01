@@ -2,7 +2,18 @@ export type RoomKind = 'Personal' | 'Group' | 'Private Room' | 'Workspace' | 'Wi
 export type TaskStage = 'Rencana' | 'Berjalan' | 'Review' | 'Selesai'
 export type TaskPriority = 'Tinggi' | 'Biasa' | 'Rendah'
 export type TodoFilter = 'mine' | 'sent' | 'waiting' | 'approve' | 'done'
-export type Screen = 'loading' | 'auth' | 'chats' | 'chat' | 'board' | 'todo' | 'assistant'
+export type Screen =
+  | 'loading'
+  | 'auth'
+  | 'chats'
+  | 'chat'
+  | 'work'
+  | 'ai'
+  | 'calls'
+  | 'me'
+  | 'board'
+  | 'todo'
+  | 'assistant'
 
 export interface Reaction {
   by: string

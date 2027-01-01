@@ -1,31 +1,42 @@
 @import "tailwindcss";
 
 @theme {
-  --color-willow-primary: #078744;
-  --color-willow-accent: #07c160;
-  --color-willow-soft: #e6f8ec;
-  --color-willow-soft-text: #087f43;
-  --color-willow-bg: #f5f9f6;
-  --color-willow-surface: #ffffff;
-  --color-willow-ink: #172b22;
-  --color-willow-muted: #6b6c80;
-  --color-willow-outline: #e6e7eb;
-  --color-willow-danger: #b02839;
-  --color-willow-warning: #ffad42;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --color-willow-primary: #00C853;
+  --color-willow-dark: #0B7A3E;
+  --color-willow-wordmark: #084C28;
+  --color-willow-light: #E8FBEF;
+  --color-willow-bubble-out: #DDF7E7;
+  --color-willow-bubble-in: #F2F4F3;
+  --color-willow-ink: #111B15;
+  --color-willow-muted: #66756C;
+  --color-willow-border: #E8ECEA;
+  --color-willow-bg: #FFFFFF;
+  --color-willow-surface: #F7F9F8;
+  --color-willow-danger: #E53935;
 }
 
-@layer base {
-  html,
-  body,
-  #root {
-    height: 100%;
-    margin: 0;
-  }
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
 
-  body {
-    font-family: Roboto, Inter, system-ui, -apple-system, sans-serif;
-    color: var(--color-willow-ink);
-    background: linear-gradient(155deg, #e8f4ec 0%, #f5f9f6 52%, #e3efe7 100%);
-    -webkit-tap-highlight-color: transparent;
-  }
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  font-family: var(--font-sans);
+  background-color: #FFFFFF;
+  color: #111B15;
+}
+
+/* Smooth custom scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(17, 27, 21, 0.14);
+  border-radius: 9999px;
 }

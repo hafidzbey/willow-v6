@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ChevronLeft, Columns3, Sparkles } from 'lucide-react'
-import { allConsented, formatShortDateTime, roomName } from '../lib/helpers'
+import {
+  ArrowLeft,
+  CheckCheck,
+  Columns3,
+  MoreVertical,
+  Phone,
+  Pin,
+  Plus,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Video,
+} from 'lucide-react'
+import { formatChatTime } from '../lib/helpers'
 import type { ChatMessage, ChatRoom } from '../types'
 
 interface ChatDetailScreenProps {
@@ -15,7 +27,7 @@ interface ChatDetailScreenProps {
   onToggleConsent: (allow: boolean) => void
   onSendMessage: (text: string) => Promise<void>
   onOpenMessageMenu: (msg: ChatMessage) => void
-  onJumpRoom: (roomId: string) => void
+  onStartCall?: (kind: 'voice' | 'video') => void
 }
 
 export function ChatDetailScreen({
@@ -30,219 +42,254 @@ export function ChatDetailScreen({
   onToggleConsent,
   onSendMessage,
   onOpenMessageMenu,
-  onJumpRoom,
+  onStartCall,
 }: ChatDetailScreenProps) {
-  const [draft, setDraft] = useState('')
+  const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
-  const logRef = useRef<HTMLDivElement>(null)
-
-  const isWs = room.kind === 'Workspace'
-  const isWillow = room.kind === 'Willow'
-  const fullyConsented = allConsented(room)
-  const myYes = room.yes.includes(me)
+  const [showActions, setShowActions] = useState(false)
+  const listRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    const el = logRef.current
+    const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [room.id, room.messages.length])
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    const trimmed = draft.trim()
-    if (!trimmed || sending) return
+    const clean = text.trim()
+    if (!clean || sending) return
     setSending(true)
+    setText('')
     try {
-      await onSendMessage(trimmed)
-      setDraft('')
+      await onSendMessage(clean)
     } finally {
       setSending(false)
     }
   }
 
+  const pinnedMsgs = room.messages.filter((m) => m.pinned)
+  const initial = room.name.replace(/^@/, '').slice(0, 2).toUpperCase() || 'W'
+
   return (
-    <>
-      <header className="flex min-h-[60px] shrink-0 items-center gap-2 border-b border-willow-outline bg-willow-surface px-3.5 py-3">
-        <button
-          type="button"
-          onClick={onBack}
-          title="Kembali"
-          aria-label="Kembali"
-          className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-soft hover:text-willow-primary"
-        >
-          <ChevronLeft className="h-[22px] w-[22px]" />
-        </button>
-
-        <div className="min-w-0 flex-1">
-          <strong className="block truncate text-[18px] font-bold tracking-[-0.3px] text-willow-ink">
-            {roomName(room, me)}
-          </strong>
-          <small className="block truncate text-[12px] text-willow-muted">
-            {isWs
-              ? `${room.users.length} anggota · Izin AI ${room.yes.length}/${room.users.length}`
-              : room.kind}
-          </small>
-        </div>
-
-        {isWs ? (
-          <>
-            <button
-              type="button"
-              onClick={onOpenAssistant}
-              title="Ask Willow & WorkBuddy"
-              aria-label="Ask Willow & WorkBuddy"
-              className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-soft hover:text-willow-primary"
-            >
-              <Sparkles className="h-[19px] w-[19px]" />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenBoard}
-              title="Board"
-              aria-label="Board"
-              className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-soft hover:text-willow-primary"
-            >
-              <Columns3 className="h-[19px] w-[19px]" />
-            </button>
-          </>
-        ) : (
-          room.kind === 'Group' &&
-          room.users[0] === me && (
-            <button
-              type="button"
-              onClick={onActivateWorkspace}
-              className="inline-flex cursor-pointer items-center justify-center rounded-full bg-willow-soft px-3 py-[7px] text-[12px] font-semibold text-willow-soft-text hover:brightness-95"
-            >
-              Aktifkan
-            </button>
-          )
-        )}
-      </header>
-
-      {isWs && (
-        <div className="flex shrink-0 items-center justify-between gap-2 bg-willow-soft px-3.5 py-2 text-[12px] text-willow-soft-text">
-          <span>
-            {fullyConsented
-              ? 'Catch Up & Ask Willow aktif'
-              : 'Menunggu izin AI semua anggota'}
-          </span>
+    <div className="flex flex-1 flex-col overflow-hidden bg-white">
+      {/* Top Bar matching Brand Board Conversation */}
+      <header className="flex items-center justify-between border-b border-willow-border bg-white px-2.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
-            onClick={() => onToggleConsent(!myYes)}
-            className="cursor-pointer rounded-lg px-2 py-1 text-[12px] font-bold text-willow-primary hover:bg-willow-primary/10"
+            onClick={onBack}
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-surface"
           >
-            {myYes ? 'Cabut izin' : 'Setujui'}
+            <ArrowLeft className="h-5 w-5" />
           </button>
+
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-willow-light text-[13px] font-bold text-willow-dark">
+            {initial}
+          </div>
+
+          <div className="min-w-0">
+            <h2 className="truncate text-[15px] font-bold text-willow-ink">{room.name}</h2>
+            <p className="truncate text-[11px] text-willow-muted">
+              {room.users.length > 0 ? `${room.users.length} anggota` : room.kind}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => onStartCall?.('voice')}
+            title="Panggilan Suara"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-surface"
+          >
+            <Phone className="h-[18px] w-[18px]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onStartCall?.('video')}
+            title="Panggilan Video"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-surface"
+          >
+            <Video className="h-[19px] w-[19px]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowActions((v) => !v)}
+            title="Menu Ruang"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-surface"
+          >
+            <MoreVertical className="h-[18px] w-[18px]" />
+          </button>
+        </div>
+      </header>
+
+      {/* Dropdown quick actions for Workspace / Board / AI */}
+      {showActions && (
+        <div className="flex flex-wrap items-center gap-2 border-b border-willow-border bg-willow-surface px-3.5 py-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              setShowActions(false)
+              onOpenBoard()
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-willow-ink border border-willow-border"
+          >
+            <Columns3 className="h-3.5 w-3.5 text-willow-primary" />
+            <span>Board Tugas</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowActions(false)
+              onOpenAssistant()
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-willow-ink border border-willow-border"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-willow-primary" />
+            <span>AI Workbuddy</span>
+          </button>
+          {room.kind !== 'Workspace' && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowActions(false)
+                onActivateWorkspace()
+              }}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-willow-light px-3 py-1.5 text-[12px] font-semibold text-willow-dark"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>Aktifkan Workspace</span>
+            </button>
+          )}
+          {room.kind === 'Workspace' && (
+            <button
+              type="button"
+              onClick={() => onToggleConsent(!room.yes.includes(me))}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-willow-light px-3 py-1.5 text-[12px] font-semibold text-willow-dark"
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>{room.yes.includes(me) ? 'Izin AI: Aktif' : 'Izinkan AI'}</span>
+            </button>
+          )}
         </div>
       )}
 
-      <div ref={logRef} className="flex-1 overflow-y-auto px-3 py-2">
-        {room.messages.length > 0 ? (
+      {/* Pinned banner */}
+      {pinnedMsgs.length > 0 && (
+        <div className="flex items-center gap-2 border-b border-willow-border bg-willow-light/60 px-3.5 py-2 text-[12px] text-willow-dark">
+          <Pin className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate font-medium">
+            Disematkan: {pinnedMsgs[pinnedMsgs.length - 1].text}
+          </span>
+        </div>
+      )}
+
+      {/* Messages */}
+      <div
+        ref={listRef}
+        className="flex-1 space-y-2.5 overflow-y-auto bg-white px-3.5 py-4"
+      >
+        {room.messages.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center text-center">
+            <p className="rounded-full bg-willow-surface px-4 py-1.5 text-[12px] font-medium text-willow-muted">
+              Belum ada pesan. Mulai obrolan sekarang!
+            </p>
+          </div>
+        ) : (
           room.messages.map((m) => {
-            if (isWillow) {
-              return (
-                <div
-                  key={m.id}
-                  className="mb-2.5 rounded-2xl border-l-4 border-l-willow-primary bg-white p-3.5 shadow-[0_2px_8px_rgba(17,34,24,0.05)]"
-                >
-                  <small className="text-[12px] font-bold text-willow-soft-text">
-                    Willow · {formatShortDateTime(m.time)}
-                  </small>
-                  <p className="mb-2.5 mt-1 whitespace-pre-wrap text-[13px] leading-[1.45] text-willow-ink">
-                    {m.text}
-                  </p>
-                  {m.sourceRoom && (
-                    <button
-                      type="button"
-                      onClick={() => onJumpRoom(m.sourceRoom!)}
-                      className="inline-flex cursor-pointer items-center justify-center rounded-full bg-willow-soft px-3 py-1.5 text-[12px] font-semibold text-willow-soft-text hover:brightness-95"
-                    >
-                      Buka ruang
-                    </button>
-                  )}
-                </div>
-              )
-            }
-
             const mine = m.by === me
-            const reacts = (m.reactions || []).map((x) => x.emoji).join(' ')
-            const meta = [
-              reacts,
-              m.tag ? `${m.tag} · @${m.owner}${m.done ? ' ✓' : ''}` : '',
-              isWs && !m.eligible ? 'Di luar AI' : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')
-
             return (
               <div
                 key={m.id}
-                className={`mb-2.5 flex max-w-full flex-col ${
-                  mine ? 'items-end' : 'items-start'
-                }`}
+                className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}
               >
-                <span className="mx-1 mb-[3px] text-[11px] text-willow-muted">
-                  {m.by}
-                  {m.pinned ? ' · 📌' : ''}
-                </span>
+                {!mine && (
+                  <span className="mb-1 ml-1 text-[11px] font-semibold text-willow-muted">
+                    {m.by}
+                  </span>
+                )}
+
                 <button
                   type="button"
                   onClick={() => onOpenMessageMenu(m)}
-                  className={`max-w-[84%] cursor-pointer whitespace-pre-wrap break-words px-3.5 py-2.5 text-left text-[14px] leading-[1.45] shadow-[0_1px_4px_rgba(17,34,24,0.06)] ${
+                  className={`group relative max-w-[78%] cursor-pointer rounded-[18px] px-3.5 py-2.5 text-left transition active:scale-[0.99] ${
                     mine
-                      ? 'rounded-[18px_18px_4px_18px] bg-willow-primary text-white'
-                      : 'rounded-[18px_18px_18px_4px] bg-white text-willow-ink'
+                      ? 'rounded-tr-[5px] bg-willow-bubble-out text-willow-ink'
+                      : 'rounded-tl-[5px] bg-willow-bubble-in text-willow-ink'
                   }`}
                 >
-                  {m.text}
+                  {m.tag && (
+                    <span className="mb-1 inline-block rounded-full bg-willow-primary/15 px-2 py-0.5 text-[10px] font-bold text-willow-dark">
+                      {m.tag} {m.stage ? `· ${m.stage}` : ''}
+                    </span>
+                  )}
+
+                  <p className="whitespace-pre-wrap break-words text-[14.5px] leading-[1.4]">
+                    {m.text}
+                  </p>
+
+                  <div className="mt-1 flex items-center justify-end gap-1 text-[10.5px] text-willow-muted">
+                    <span>{formatChatTime(m.time)}</span>
+                    {mine && <CheckCheck className="h-3.5 w-3.5 text-willow-primary" />}
+                  </div>
                 </button>
-                {meta && (
-                  <span className="mx-1 mt-[3px] text-[11px] text-willow-muted">{meta}</span>
+
+                {m.reactions && m.reactions.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-1 px-1">
+                    {Object.entries(
+                      m.reactions.reduce<Record<string, number>>((acc, r) => {
+                        acc[r.emoji] = (acc[r.emoji] || 0) + 1
+                        return acc
+                      }, {})
+                    ).map(([emoji, count]) => (
+                      <span
+                        key={emoji}
+                        className="rounded-full border border-willow-border bg-white px-2 py-0.5 text-[11px] shadow-xs"
+                      >
+                        {emoji} {count > 1 ? count : ''}
+                      </span>
+                    ))}
+                  </div>
                 )}
               </div>
             )
           })
-        ) : (
-          <div className="px-4 py-9 text-center text-[14px] text-willow-muted">
-            Kirim pesan pertama Anda.
-          </div>
         )}
       </div>
 
-      {!isWillow && !room.personalPlan && (
-        <form
-          onSubmit={handleSubmit}
-          className="shrink-0 border-t border-willow-outline bg-white px-3 pb-2.5 pt-2"
+      {/* Bottom Composer matching Brand Board */}
+      <form
+        onSubmit={handleSubmit}
+        className="flex items-center gap-2 border-t border-willow-border bg-white px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5"
+      >
+        <button
+          type="button"
+          onClick={() => onExcludeChange(!excludeFromAi)}
+          title={excludeFromAi ? 'Pesan privat (tanpa AI)' : 'Mode normal'}
+          className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full transition ${
+            excludeFromAi
+              ? 'bg-willow-ink text-white'
+              : 'bg-willow-surface text-willow-muted hover:text-willow-ink'
+          }`}
         >
-          <div className="flex items-center gap-2">
-            <input
-              className="w-full rounded-[14px] border border-[#d5e2da] bg-white px-3.5 py-2.5 text-[15px] text-willow-ink outline-none focus:border-willow-primary focus:shadow-[0_0_0_3px_rgba(7,135,68,0.12)]"
-              placeholder="Tulis pesan…"
-              maxLength={2000}
-              autoComplete="off"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-            />
-            <button
-              type="submit"
-              disabled={sending || !draft.trim()}
-              className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-willow-primary px-4 py-[11px] text-[14px] font-semibold text-white transition-[filter] hover:brightness-95 disabled:cursor-default disabled:opacity-55"
-            >
-              Kirim
-            </button>
-          </div>
-          {fullyConsented && (
-            <label className="mt-1.5 flex items-center gap-1.5 text-[12px] text-willow-muted">
-              <input
-                type="checkbox"
-                checked={excludeFromAi}
-                onChange={(e) => onExcludeChange(e.target.checked)}
-                className="accent-willow-primary"
-              />
-              Kecualikan dari AI
-            </label>
-          )}
-        </form>
-      )}
-    </>
+          <Plus className="h-5 w-5" />
+        </button>
+
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder="Message..."
+          className="flex-1 rounded-full bg-willow-surface px-4 py-2.5 text-[14.5px] text-willow-ink outline-none placeholder:text-willow-muted focus:ring-2 focus:ring-willow-primary/25"
+        />
+
+        <button
+          type="submit"
+          disabled={!text.trim() || sending}
+          className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full bg-willow-primary text-white shadow-[0_3px_10px_rgba(0,200,83,0.28)] transition hover:brightness-95 disabled:cursor-default disabled:opacity-45"
+        >
+          <Send className="h-[18px] w-[18px]" />
+        </button>
+      </form>
+    </div>
   )
 }

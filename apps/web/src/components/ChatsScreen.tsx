@@ -1,17 +1,33 @@
-import { CheckSquare, LogOut, Plus, RefreshCw } from 'lucide-react'
-import { roomName, unreadCount } from '../lib/helpers'
+import { useState } from 'react'
+import { Plus, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { formatChatTime, roomUnread } from '../lib/helpers'
 import type { ChatRoom } from '../types'
 
 interface ChatsScreenProps {
   me: string
   rooms: ChatRoom[]
   search: string
-  onSearchChange: (q: string) => void
-  onOpenRoom: (roomId: string) => void
-  onOpenTodo: () => void
+  onSearchChange: (val: string) => void
+  onOpenRoom: (id: string) => void
   onSync: () => void
-  onLogout: () => void
   onNewChat: () => void
+  onOpenAi: () => void
+}
+
+type ChatFilterTab = 'All' | 'Chats' | 'Work' | 'AI'
+
+const AVATAR_COLORS = [
+  'bg-[#E8FBEF] text-[#0B7A3E]',
+  'bg-[#E3F2FD] text-[#1565C0]',
+  'bg-[#FFF3E0] text-[#E65100]',
+  'bg-[#F3E5F5] text-[#6A1B9A]',
+  'bg-[#E0F2F1] text-[#00695C]',
+]
+
+function avatarTone(name: string) {
+  let sum = 0
+  for (let i = 0; i < name.length; i++) sum += name.charCodeAt(i)
+  return AVATAR_COLORS[sum % AVATAR_COLORS.length]
 }
 
 export function ChatsScreen({
@@ -20,125 +36,205 @@ export function ChatsScreen({
   search,
   onSearchChange,
   onOpenRoom,
-  onOpenTodo,
   onSync,
-  onLogout,
   onNewChat,
+  onOpenAi,
 }: ChatsScreenProps) {
-  const q = search.trim().toLowerCase()
-  const visible = rooms
-    .filter((r) => !r.personalPlan)
-    .filter((r) => {
-      if (!q) return true
-      return (
-        roomName(r, me).toLowerCase().includes(q) ||
-        r.messages.some((m) => m.text.toLowerCase().includes(q))
-      )
-    })
+  const [filter, setFilter] = useState<ChatFilterTab>('All')
+  const [showSearch, setShowSearch] = useState(false)
+
+  const filtered = rooms.filter((r) => {
+    if (filter === 'Chats' && (r.kind === 'Workspace' || r.kind === 'Willow')) return false
+    if (filter === 'Work' && r.kind !== 'Workspace') return false
+    if (filter === 'AI' && r.kind !== 'Willow') return false
+    if (!search.trim()) return true
+    const q = search.trim().toLowerCase()
+    const last = r.messages[r.messages.length - 1]?.text || ''
+    return r.name.toLowerCase().includes(q) || last.toLowerCase().includes(q)
+  })
 
   return (
-    <>
-      <header className="flex min-h-[60px] shrink-0 items-center gap-2 border-b border-willow-outline bg-willow-surface px-3.5 py-3">
-        <div className="min-w-0 flex-1">
-          <strong className="block truncate text-[18px] font-bold tracking-[-0.3px] text-willow-ink">
+    <div className="flex flex-1 flex-col overflow-hidden bg-white">
+      {/* Header matching Brand Board Chat Inbox */}
+      <header className="flex items-center justify-between px-4 pb-2 pt-3">
+        <div className="flex items-center gap-2">
+          <img src="/logo.svg" alt="willow" className="h-7 w-7 rounded-[8px]" />
+          <span className="text-[22px] font-extrabold tracking-[-0.03em] text-willow-wordmark">
             willow
-          </strong>
-          <small className="block truncate text-[12px] text-willow-muted">@{me}</small>
+          </span>
         </div>
-        <button
-          type="button"
-          onClick={onOpenTodo}
-          title="To-do Hub"
-          aria-label="To-do Hub"
-          className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-soft hover:text-willow-primary"
-        >
-          <CheckSquare className="h-[20px] w-[20px]" />
-        </button>
-        <button
-          type="button"
-          onClick={onSync}
-          title="Sinkronkan"
-          aria-label="Sinkronkan"
-          className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-soft hover:text-willow-primary"
-        >
-          <RefreshCw className="h-[19px] w-[19px]" />
-        </button>
-        <button
-          type="button"
-          onClick={onLogout}
-          title="Keluar"
-          aria-label="Keluar"
-          className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-soft hover:text-willow-primary"
-        >
-          <LogOut className="h-[19px] w-[19px]" />
-        </button>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onSync}
+            title="Sinkronkan"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-surface"
+          >
+            <RefreshCw className="h-[18px] w-[18px]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSearch((v) => !v)}
+            title="Cari"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-willow-ink hover:bg-willow-surface"
+          >
+            <Search className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={onNewChat}
+            title="Obrolan Baru"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-willow-primary text-white shadow-[0_4px_12px_rgba(0,200,83,0.3)] transition hover:brightness-95 active:scale-95"
+          >
+            <Plus className="h-5 w-5" strokeWidth={2.5} />
+          </button>
+        </div>
       </header>
 
-      <div className="bg-willow-bg px-3.5 pb-1 pt-2.5">
-        <input
-          className="w-full rounded-[14px] border border-[#d5e2da] bg-white px-3.5 py-2.5 text-[15px] text-willow-ink outline-none focus:border-willow-primary focus:shadow-[0_0_0_3px_rgba(7,135,68,0.12)]"
-          placeholder="Cari chat atau pesan"
-          value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-        />
+      {/* Expandable Search */}
+      {showSearch && (
+        <div className="px-4 pb-2">
+          <div className="relative flex items-center">
+            <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-willow-muted" />
+            <input
+              autoFocus
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="Cari obrolan atau pesan..."
+              className="w-full rounded-full bg-willow-surface py-2 pl-9 pr-9 text-[14px] text-willow-ink outline-none focus:ring-2 focus:ring-willow-primary/30"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                className="absolute right-3 cursor-pointer text-willow-muted"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Filter Pills: All | Chats | Work | AI */}
+      <div className="flex items-center gap-2 px-4 py-2">
+        {(['All', 'Chats', 'Work', 'AI'] as const).map((tab) => {
+          const active = filter === tab
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setFilter(tab)}
+              className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition ${
+                active
+                  ? 'bg-willow-primary text-white shadow-[0_2px_8px_rgba(0,200,83,0.25)]'
+                  : 'bg-willow-surface text-willow-muted hover:bg-willow-light hover:text-willow-dark'
+              }`}
+            >
+              {tab}
+            </button>
+          )
+        })}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3.5 py-3">
-        {visible.length > 0 ? (
-          visible.map((r) => {
-            const title = roomName(r, me)
-            const unread = unreadCount(r, me)
-            const lastMsg = r.messages[r.messages.length - 1]
-            const preview = lastMsg?.text?.split('\n')[0] || r.kind
-            const official = r.kind === 'Willow'
+      {/* Chat List */}
+      <div className="flex-1 overflow-y-auto px-2 pb-3">
+        {/* Pinned AI Workbuddy quick row when on All or AI */}
+        {(filter === 'All' || filter === 'AI') && !search.trim() && (
+          <button
+            type="button"
+            onClick={onOpenAi}
+            className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition hover:bg-willow-surface"
+          >
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-willow-primary text-white shadow-[0_4px_14px_rgba(0,200,83,0.28)]">
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-[15px] font-semibold text-willow-ink">
+                  Willow AI Workbuddy
+                </span>
+                <span className="text-[11px] font-medium text-willow-primary">AI</span>
+              </div>
+              <p className="truncate text-[13px] text-willow-muted">
+                Ringkas obrolan & ubah chat jadi tugas otomatis
+              </p>
+            </div>
+          </button>
+        )}
+
+        {filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
+            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-willow-light text-willow-dark">
+              <Plus className="h-6 w-6" />
+            </div>
+            <p className="text-[15px] font-semibold text-willow-ink">
+              Belum ada percakapan
+            </p>
+            <p className="mt-1 text-[13px] text-willow-muted">
+              Tekan tombol + di kanan atas untuk memulai obrolan baru.
+            </p>
+            <button
+              type="button"
+              onClick={onNewChat}
+              className="mt-4 cursor-pointer rounded-full bg-willow-primary px-5 py-2 text-[13px] font-semibold text-white"
+            >
+              Mulai Obrolan
+            </button>
+          </div>
+        ) : (
+          filtered.map((room) => {
+            const last = room.messages[room.messages.length - 1]
+            const unread = roomUnread(room, me)
+            const initial = room.name.replace(/^@/, '').slice(0, 2).toUpperCase() || 'W'
             return (
               <button
-                key={r.id}
+                key={room.id}
                 type="button"
-                onClick={() => onOpenRoom(r.id)}
-                className="flex w-full cursor-pointer items-center gap-3 border-b border-willow-outline bg-transparent px-1.5 py-3 text-left transition-colors hover:rounded-xl hover:bg-willow-soft/45"
+                onClick={() => onOpenRoom(room.id)}
+                className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition hover:bg-willow-surface active:bg-willow-light/50"
               >
                 <div
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[16px] font-bold ${
-                    official
-                      ? 'bg-willow-primary text-white'
-                      : 'bg-willow-soft text-willow-soft-text'
-                  }`}
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[15px] font-bold ${avatarTone(
+                    room.name
+                  )}`}
                 >
-                  {(title[0] || 'W').toUpperCase()}
+                  {initial}
                 </div>
+
                 <div className="min-w-0 flex-1">
-                  <strong className="block truncate text-[15px] font-semibold text-willow-ink">
-                    {title}
-                  </strong>
-                  <small className="mt-0.5 block truncate text-[13px] text-willow-muted">
-                    {preview}
-                  </small>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[15px] font-semibold text-willow-ink">
+                      {room.name}
+                    </span>
+                    <span
+                      className={`shrink-0 text-[11px] ${
+                        unread > 0 ? 'font-semibold text-willow-primary' : 'text-willow-muted'
+                      }`}
+                    >
+                      {last ? formatChatTime(last.time) : ''}
+                    </span>
+                  </div>
+
+                  <div className="mt-0.5 flex items-center justify-between gap-2">
+                    <p className="truncate text-[13px] text-willow-muted">
+                      {last
+                        ? `${last.by === me ? 'Anda: ' : `${last.by}: `}${last.text}`
+                        : `${room.kind} · Belum ada pesan`}
+                    </p>
+                    {unread > 0 && (
+                      <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-willow-primary px-1.5 text-[11px] font-bold text-white">
+                        {unread}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                {unread > 0 && (
-                  <span className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-willow-primary px-1.5 text-[11px] font-bold text-white">
-                    {unread}
-                  </span>
-                )}
               </button>
             )
           })
-        ) : (
-          <div className="px-4 py-9 text-center text-[14px] text-willow-muted">
-            Belum ada percakapan yang cocok.
-          </div>
         )}
       </div>
-
-      <button
-        type="button"
-        onClick={onNewChat}
-        title="Chat baru"
-        aria-label="Chat baru"
-        className="absolute bottom-5 right-[18px] flex h-[54px] w-[54px] cursor-pointer items-center justify-center rounded-[18px] bg-willow-primary text-white shadow-[0_10px_24px_rgba(7,135,68,0.35)] transition-[filter] hover:brightness-105"
-      >
-        <Plus className="h-6 w-6" />
-      </button>
-    </>
+    </div>
   )
 }
