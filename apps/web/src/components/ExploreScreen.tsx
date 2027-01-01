@@ -1,79 +1,38 @@
-import { useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowDownLeft,
   ArrowUpRight,
   CalendarCheck,
-  Coffee,
-  Plus,
-  QrCode,
+  Calculator,
+  Clock,
+  Heart,
+  RefreshCw,
   Send,
   Store,
+  Trash2,
+  UtensilsCrossed,
   Wallet,
 } from 'lucide-react'
-
-interface StatusItem {
-  id: string
-  author: string
-  text: string
-  time: string
-  tone: string
-}
+import {
+  createMoment,
+  deleteMoment,
+  getMiniApps,
+  getMomentsFeed,
+  getPaymentBalance,
+  getPaymentHistory,
+  launchMiniApp,
+  toggleMomentLike,
+  type MiniAppDto,
+  type MomentPostDto,
+  type PaymentBalanceDto,
+  type PaymentHistoryDto,
+} from '../lib/willowFeatureApi'
+import { getSession } from '../lib/willowApiAdapter'
 
 interface ExploreScreenProps {
   me: string
   onToast: (msg: string) => void
 }
-
-const INITIAL_STATUSES: StatusItem[] = [
-  {
-    id: 'st-1',
-    author: 'Anna',
-    text: 'Draft katalog peluncuran Willow v6 sudah siap ditinjau tim!',
-    time: '12 mnt lalu',
-    tone: 'bg-[linear-gradient(135deg,#00C853,#0B7A3E)]',
-  },
-  {
-    id: 'st-2',
-    author: 'Rio',
-    text: 'Meeting sprint siang ini lanjut pakai Stream Video & Notulen AI.',
-    time: '1 jam lalu',
-    tone: 'bg-[linear-gradient(135deg,#0E7490,#22D3EE)]',
-  },
-  {
-    id: 'st-3',
-    author: 'Nara',
-    text: 'Foto kemasan baru sudah diunggah ke Workspace.',
-    time: '3 jam lalu',
-    tone: 'bg-[linear-gradient(135deg,#15803D,#0B7A3E)]',
-  },
-]
-
-const MINI_APPS = [
-  {
-    id: 'kopi',
-    name: 'Kopi Nusantara',
-    desc: 'Pesan kopi & promo tim langsung dari chat',
-    badge: 'Promo 20%',
-    icon: Coffee,
-    tone: 'bg-[#E8FBEF] text-[#0B7A3E]',
-  },
-  {
-    id: 'hr',
-    name: 'HR Cuti',
-    desc: 'Ajukan izin, cuti & cek saldo hari libur',
-    badge: 'Internal',
-    icon: CalendarCheck,
-    tone: 'bg-[#E3F2FD] text-[#1565C0]',
-  },
-  {
-    id: 'kasir',
-    name: 'Kasir UMKM',
-    desc: 'Catat penjualan cepat & kirim struk QRIS',
-    badge: 'Beta',
-    icon: Store,
-    tone: 'bg-[#FFF3E0] text-[#E65100]',
-  },
-]
 
 function formatIdr(amount: number): string {
   return new Intl.NumberFormat('id-ID', {
@@ -83,172 +42,318 @@ function formatIdr(amount: number): string {
   }).format(amount)
 }
 
-export function ExploreScreen({ me, onToast }: ExploreScreenProps) {
-  const [statuses, setStatuses] = useState<StatusItem[]>(INITIAL_STATUSES)
-  const [newStatus, setNewStatus] = useState('')
-  const [balance, setBalance] = useState(1_250_000)
+function formatRelativeTime(iso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000))
+  if (diffSec < 60) return 'Baru saja'
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} mnt lalu`
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} jam lalu`
+  return new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' }).format(new Date(iso))
+}
 
-  const handleAddStatus = (e: FormEvent) => {
+function pickMiniAppIcon(icon: string) {
+  if (icon === 'access_time') return Clock
+  if (icon === 'restaurant') return UtensilsCrossed
+  if (icon === 'meeting_room') return CalendarCheck
+  if (icon === 'calculate') return Calculator
+  return Store
+}
+
+export function ExploreScreen({ me, onToast }: ExploreScreenProps) {
+  const myUserId = getSession()?.userId ?? ''
+  const [moments, setMoments] = useState<MomentPostDto[]>([])
+  const [newStatus, setNewStatus] = useState('')
+  const [posting, setPosting] = useState(false)
+
+  const [balance, setBalance] = useState<PaymentBalanceDto | null>(null)
+  const [history, setHistory] = useState<PaymentHistoryDto[]>([])
+  const [miniApps, setMiniApps] = useState<MiniAppDto[]>([])
+
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [launchingId, setLaunchingId] = useState<string | null>(null)
+
+  const loadAll = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    const results = await Promise.allSettled([
+      getMomentsFeed(20),
+      getPaymentBalance(),
+      getPaymentHistory(),
+      getMiniApps(),
+    ])
+    const [mRes, bRes, hRes, aRes] = results
+    if (mRes.status === 'fulfilled') setMoments(Array.isArray(mRes.value) ? mRes.value : [])
+    if (bRes.status === 'fulfilled') setBalance(bRes.value)
+    if (hRes.status === 'fulfilled') setHistory(Array.isArray(hRes.value) ? hRes.value : [])
+    if (aRes.status === 'fulfilled') setMiniApps(Array.isArray(aRes.value) ? aRes.value : [])
+    const failed = results.filter((r) => r.status === 'rejected').length
+    if (failed === results.length) {
+      setError('Gagal memuat data Jelajah dari server NestJS.')
+    } else if (failed > 0) {
+      setError(`Sebagian layanan (${failed}/${results.length}) gagal dimuat.`)
+    }
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    void loadAll()
+  }, [loadAll])
+
+  const handleAddStatus = async (e: FormEvent) => {
     e.preventDefault()
     const clean = newStatus.trim()
-    if (!clean) return
-    setStatuses((prev) => [
-      {
-        id: `st-${Date.now()}`,
-        author: me,
-        text: clean,
-        time: 'Baru saja',
-        tone: 'bg-[linear-gradient(135deg,#00C853,#084C28)]',
-      },
-      ...prev,
-    ])
-    setNewStatus('')
-    onToast('Status pembaruan ditambahkan (lokal)')
+    if (!clean || posting) return
+    setPosting(true)
+    try {
+      const created = await createMoment(clean)
+      setMoments((prev) => [created, ...prev])
+      setNewStatus('')
+      onToast('Moment berhasil dikirim ke server API.')
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : 'Gagal membuat Moment.')
+    } finally {
+      setPosting(false)
+    }
+  }
+
+  const handleLike = async (momentId: string) => {
+    try {
+      await toggleMomentLike(momentId)
+      const fresh = await getMomentsFeed(20)
+      setMoments(Array.isArray(fresh) ? fresh : [])
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : 'Gagal menyukai Moment.')
+    }
+  }
+
+  const handleDelete = async (momentId: string) => {
+    try {
+      await deleteMoment(momentId)
+      setMoments((prev) => prev.filter((m) => m.id !== momentId))
+      onToast('Moment dihapus.')
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : 'Gagal menghapus Moment.')
+    }
+  }
+
+  const handleLaunchMiniApp = async (app: MiniAppDto) => {
+    setLaunchingId(app.id)
+    try {
+      const launch = await launchMiniApp(app.id)
+      onToast(`Sesi ${app.name} dibuat (${launch.launchSessionId.slice(0, 8)}…).`)
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : 'Gagal membuka Mini App.')
+    } finally {
+      setLaunchingId(null)
+    }
   }
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-white">
-      <header className="border-b border-willow-border px-4 pb-3 pt-4">
-        <h1 className="text-[24px] font-extrabold tracking-[-0.03em] text-willow-ink">
-          Jelajah
-        </h1>
-        <p className="text-[12.5px] text-willow-muted">
-          Pembaruan Tim · WillowPay (Sandbox) · Mini Apps
-        </p>
+      <header className="flex items-center justify-between border-b border-willow-border px-4 pb-3 pt-4">
+        <div>
+          <h1 className="text-[24px] font-extrabold tracking-[-0.03em] text-willow-ink">
+            Jelajah
+          </h1>
+          <p className="text-[12px] text-willow-muted">
+            Moments (`/v1/social`) · WillowPay (`/v1/payments`) · Mini Apps (`/v1/miniapps`)
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadAll()}
+          aria-label="Muat ulang Jelajah"
+          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-willow-dark hover:bg-willow-surface"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+        </button>
       </header>
 
       <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
-        {/* WillowPay Sandbox Card */}
-        <section className="rounded-[22px] bg-[linear-gradient(135deg,#00C853,#0B7A3E)] p-5 text-white shadow-[0_12px_28px_rgba(0,200,83,0.22)]">
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-white/90">
-              <Wallet className="h-4 w-4" />
-              WillowPay (Sandbox)
-            </span>
-            <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10.5px] font-bold">
-              Regional · Demo
-            </span>
-          </div>
-
-          <p className="mt-2 text-[28px] font-extrabold tracking-tight">
-            {formatIdr(balance)}
+        {error && (
+          <p className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12px] text-amber-900">
+            {error}
           </p>
+        )}
 
-          <div className="mt-4 grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setBalance((b) => Math.max(0, b - 25_000))
-                onToast('Simulasi kirim Rp25.000 berhasil (Sandbox)')
-              }}
-              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white/18 py-2 text-[12px] font-semibold text-white transition hover:bg-white/28"
-            >
-              <ArrowUpRight className="h-3.5 w-3.5" />
-              Kirim
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setBalance((b) => b + 100_000)
-                onToast('Simulasi top-up Rp100.000 berhasil (Sandbox)')
-              }}
-              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white/18 py-2 text-[12px] font-semibold text-white transition hover:bg-white/28"
-            >
-              <ArrowDownLeft className="h-3.5 w-3.5" />
-              Topup
-            </button>
-            <button
-              type="button"
-              onClick={() => onToast('QRIS Demo siap dipindai (Sandbox)')}
-              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white py-2 text-[12px] font-bold text-[#0B7A3E] transition hover:brightness-95"
-            >
-              <QrCode className="h-3.5 w-3.5" />
-              QRIS
-            </button>
+        {/* WillowPay Balance (Sandbox API) */}
+        <section className="rounded-3xl bg-[linear-gradient(155deg,#084C28,#0B7A3E)] p-4 text-white shadow-lg">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Wallet className="h-5 w-5 text-[#B9F6CA]" />
+              <span className="text-[13px] font-semibold">WillowPay</span>
+            </div>
+            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-semibold">
+              Sandbox API (In-Memory)
+            </span>
           </div>
+          <p className="mt-2.5 text-[26px] font-extrabold tracking-tight">
+            {balance ? balance.formattedBalance || formatIdr(balance.balance) : loading ? 'Memuat…' : '—'}
+          </p>
+          <p className="mt-0.5 text-[11.5px] text-white/75">
+            Data dibaca dari <code>/v1/payments/balance</code>. Belum terhubung ke payment gateway bank.
+          </p>
+          {history.length > 0 && (
+            <div className="mt-3 space-y-1.5 border-t border-white/15 pt-2.5">
+              {history.slice(0, 3).map((tx) => (
+                <div key={tx.id} className="flex items-center justify-between text-[12px]">
+                  <span className="flex min-w-0 items-center gap-1.5 truncate text-white/90">
+                    {tx.direction === 'CREDIT' ? (
+                      <ArrowDownLeft className="h-3.5 w-3.5 shrink-0 text-[#B9F6CA]" />
+                    ) : (
+                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-amber-200" />
+                    )}
+                    <span className="truncate">{tx.title}</span>
+                  </span>
+                  <span className="shrink-0 font-semibold">
+                    {tx.direction === 'CREDIT' ? '+' : '-'}
+                    {formatIdr(tx.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
 
-        {/* Team Status / Pembaruan */}
-        <section className="space-y-2.5">
+        {/* Moments Feed (Server API) */}
+        <section className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-[15px] font-bold text-willow-ink">
-              Status & Pembaruan Tim
-            </h2>
-            <span className="text-[11.5px] font-medium text-willow-muted">
-              {statuses.length} pembaruan
+            <h2 className="text-[15px] font-bold text-willow-ink">Moments &amp; Status Tim</h2>
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-semibold text-amber-800">
+              In-Memory Staging
             </span>
           </div>
 
-          <form onSubmit={handleAddStatus} className="flex items-center gap-2">
+          <form onSubmit={(e) => void handleAddStatus(e)} className="flex gap-2">
+            <label htmlFor="moment-input" className="sr-only">
+              Tulis status Moment baru sebagai {me}
+            </label>
             <input
+              id="moment-input"
               value={newStatus}
               onChange={(e) => setNewStatus(e.target.value)}
-              placeholder="Bagikan pembaruan singkat tim..."
-              className="flex-1 rounded-full border border-willow-border bg-willow-surface px-4 py-2 text-[13.5px] text-willow-ink outline-none focus:border-willow-primary"
+              placeholder={`Bagikan pembaruan, @${me}…`}
+              className="min-w-0 flex-1 rounded-full border border-willow-border bg-willow-surface px-4 py-2 text-[13px] text-willow-ink outline-none focus:border-willow-primary focus:bg-white"
             />
             <button
               type="submit"
-              disabled={!newStatus.trim()}
-              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-willow-primary text-white disabled:opacity-40"
-              title="Kirim status"
+              disabled={posting || !newStatus.trim()}
+              aria-label="Kirim Moment"
+              className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-willow-primary text-white hover:brightness-95 disabled:opacity-50"
             >
-              {newStatus.trim() ? <Send className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              <Send className="h-4 w-4" />
             </button>
           </form>
 
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {statuses.map((st) => (
-              <div
-                key={st.id}
-                className={`${st.tone} flex min-h-[112px] flex-col justify-between rounded-2xl p-3.5 text-white shadow-sm`}
-              >
-                <p className="text-[13.5px] font-medium leading-snug">
-                  {st.text}
-                </p>
-                <div className="mt-3 flex items-center justify-between text-[11px] text-white/85">
-                  <span className="font-bold">@{st.author}</span>
-                  <span>{st.time}</span>
-                </div>
-              </div>
-            ))}
-          </div>
+          {loading && moments.length === 0 ? (
+            <p className="py-4 text-center text-[12.5px] text-willow-muted">Memuat Moments…</p>
+          ) : moments.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-willow-border p-4 text-center text-[12.5px] text-willow-muted">
+              Belum ada Moment di server. Tulis pembaruan pertama di atas.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {moments.map((m) => {
+                const liked = m.likes.some((l) => l.userId === myUserId)
+                const isMine = m.authorId === myUserId
+                return (
+                  <article
+                    key={m.id}
+                    className="rounded-2xl border border-willow-border bg-white p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-[13.5px] font-bold text-willow-ink">
+                          {m.author?.displayName || m.author?.username || 'Pengguna'}
+                        </p>
+                        <p className="text-[11px] text-willow-muted">
+                          {formatRelativeTime(m.createdAt)}
+                        </p>
+                      </div>
+                      {isMine && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDelete(m.id)}
+                          aria-label="Hapus Moment"
+                          className="cursor-pointer rounded-full p-1 text-willow-muted hover:bg-red-50 hover:text-willow-danger"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {m.content && (
+                      <p className="mt-2 whitespace-pre-wrap text-[13.5px] leading-relaxed text-willow-ink">
+                        {m.content}
+                      </p>
+                    )}
+                    <div className="mt-2.5 flex items-center gap-3 text-[12px] text-willow-muted">
+                      <button
+                        type="button"
+                        onClick={() => void handleLike(m.id)}
+                        className={`inline-flex cursor-pointer items-center gap-1 font-semibold ${
+                          liked ? 'text-rose-600' : 'text-willow-muted hover:text-willow-ink'
+                        }`}
+                      >
+                        <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-current' : ''}`} />
+                        <span>{m.likes.length}</span>
+                      </button>
+                      <span>{m.comments.length} komentar</span>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          )}
         </section>
 
-        {/* Mini Apps */}
-        <section className="space-y-2.5">
-          <h2 className="text-[15px] font-bold text-willow-ink">Mini Apps</h2>
-          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {MINI_APPS.map((app) => {
-              const Icon = app.icon
-              return (
-                <button
-                  key={app.id}
-                  type="button"
-                  onClick={() => onToast(`Membuka ${app.name} (Mode Demo)`)}
-                  className="flex cursor-pointer flex-col items-start gap-2 rounded-2xl border border-willow-border bg-white p-3.5 text-left transition hover:border-willow-primary/40 hover:bg-willow-surface"
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span
-                      className={`flex h-10 w-10 items-center justify-center rounded-xl ${app.tone}`}
-                    >
+        {/* Mini Apps Catalog (Server API) */}
+        <section className="space-y-2.5 pb-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[15px] font-bold text-willow-ink">Mini Apps</h2>
+            <span className="rounded-full bg-willow-light px-2 py-0.5 text-[10.5px] font-semibold text-willow-dark">
+              Katalog Server
+            </span>
+          </div>
+
+          {loading && miniApps.length === 0 ? (
+            <p className="py-4 text-center text-[12.5px] text-willow-muted">Memuat katalog…</p>
+          ) : miniApps.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-willow-border p-4 text-center text-[12.5px] text-willow-muted">
+              Katalog Mini Apps belum tersedia.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {miniApps.map((app) => {
+                const Icon = pickMiniAppIcon(app.icon)
+                return (
+                  <button
+                    key={app.id}
+                    type="button"
+                    disabled={launchingId === app.id}
+                    onClick={() => void handleLaunchMiniApp(app)}
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-2xl border border-willow-border bg-white p-3 text-left transition hover:border-willow-primary/40 hover:bg-willow-surface/60 disabled:opacity-60"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-willow-light text-willow-dark">
                       <Icon className="h-5 w-5" />
                     </span>
-                    <span className="rounded-full bg-willow-light px-2.5 py-0.5 text-[10.5px] font-bold text-willow-dark">
-                      {app.badge}
-                    </span>
-                  </div>
-                  <div>
-                    <p className="text-[14px] font-bold text-willow-ink">
-                      {app.name}
-                    </p>
-                    <p className="mt-0.5 text-[12px] text-willow-muted">
-                      {app.desc}
-                    </p>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="truncate text-[13.5px] font-bold text-willow-ink">
+                          {app.name}
+                        </p>
+                        <span className="shrink-0 rounded-full bg-willow-surface px-2 py-0.5 text-[10px] font-semibold text-willow-muted">
+                          v{app.version}
+                        </span>
+                      </div>
+                      <p className="truncate text-[11.5px] text-willow-muted">
+                        {app.description}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </section>
       </div>
     </div>

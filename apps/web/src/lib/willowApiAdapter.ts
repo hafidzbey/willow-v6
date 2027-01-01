@@ -287,7 +287,7 @@ async function performSingleFlightRefresh(failedAccessToken: string): Promise<st
   return refreshPromise
 }
 
-async function nestFetch<T>(
+export async function nestFetch<T>(
   path: string,
   options: {
     method?: string
