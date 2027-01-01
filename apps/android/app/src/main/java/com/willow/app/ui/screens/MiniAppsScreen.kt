@@ -27,8 +27,8 @@ import com.willow.app.model.BadgeTone
 import com.willow.app.model.MiniAppItem
 import com.willow.app.ui.components.WillowBadge
 import com.willow.app.ui.components.WillowCard
+import com.willow.app.ui.theme.WillowGreenDark
 import com.willow.app.ui.theme.WillowIris
-import com.willow.app.ui.theme.WillowIrisLight
 import com.willow.app.ui.theme.WillowTheme
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -312,7 +312,7 @@ fun CoffeeMiniAppScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Brush.linearGradient(listOf(WillowIris, WillowIrisLight)))
+                        .background(Brush.linearGradient(listOf(WillowIris, WillowGreenDark)))
                         .padding(18.dp),
                 ) {
                     Column {

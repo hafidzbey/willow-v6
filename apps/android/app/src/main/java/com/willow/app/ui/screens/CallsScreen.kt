@@ -28,8 +28,10 @@ import com.willow.app.ui.components.WillowCard
 import com.willow.app.ui.theme.AlertCoral
 import com.willow.app.ui.theme.DeepInk
 import com.willow.app.ui.theme.SuccessGreen
+import com.willow.app.ui.theme.WillowGreenDark
 import com.willow.app.ui.theme.WillowIris
 import com.willow.app.ui.theme.WillowTheme
+import com.willow.app.ui.theme.WillowWordmarkGreen
 import com.willow.app.viewmodel.WillowUiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -147,7 +149,7 @@ fun ActiveCallScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF1A1830), DeepInk)))
+            .background(Brush.verticalGradient(listOf(WillowWordmarkGreen, WillowGreenDark)))
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(24.dp),
     ) {

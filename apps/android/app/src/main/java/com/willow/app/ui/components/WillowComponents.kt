@@ -2,6 +2,7 @@ package com.willow.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -14,17 +15,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -32,9 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.willow.app.R
 import com.willow.app.model.BadgeTone
-import com.willow.app.ui.theme.WillowIris
-import com.willow.app.ui.theme.WillowIrisLight
 import com.willow.app.ui.theme.WillowTheme
+import com.willow.app.ui.theme.WillowWordmarkGreen
 import kotlin.math.abs
 
 @Composable
@@ -44,44 +40,13 @@ fun WillowMark(
     modifier: Modifier = Modifier,
 ) {
     val cd = stringResource(R.string.cd_willow_logo)
-    val irisStart = Color(0xFFB7AEFF)
-    val irisMid = WillowIris
-    val irisEnd = Color(0xFFD8D3FF)
-    val whiteStroke = Color(0xFFFAFAF8)
-
-    Canvas(
-        modifier = modifier
-            .size(width = size * 1.45f, height = size)
-            .semantics { contentDescription = cd }
-    ) {
-        val sx = this.size.width / 152f
-        val sy = this.size.height / 96f
-        val path = Path().apply {
-            moveTo(20f * sx, 20f * sy)
-            lineTo(48f * sx, 76f * sy)
-            lineTo(76f * sx, 20f * sy)
-            lineTo(104f * sx, 76f * sy)
-            lineTo(132f * sx, 20f * sy)
-        }
-        val stroke = Stroke(
-            width = 20f * ((sx + sy) / 2f),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round,
-        )
-        if (onDark) {
-            drawPath(path, color = whiteStroke, style = stroke)
-        } else {
-            drawPath(
-                path = path,
-                brush = Brush.linearGradient(
-                    colors = listOf(irisStart, irisMid, WillowIrisLight, irisEnd),
-                    start = Offset(18f * sx, 18f * sy),
-                    end = Offset(134f * sx, 78f * sy),
-                ),
-                style = stroke,
-            )
-        }
-    }
+    Image(
+        painter = painterResource(
+            if (onDark) R.drawable.ic_willow_infinity_fg else R.drawable.ic_willow_mark
+        ),
+        contentDescription = cd,
+        modifier = modifier.size(size),
+    )
 }
 
 @Composable
@@ -100,10 +65,10 @@ fun WillowWordmark(
             text = "willow",
             style = MaterialTheme.typography.headlineMedium.copy(
                 fontSize = (markHeight.value * 0.9f).sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.8).sp,
             ),
-            color = if (onDark) Color(0xFFFAFAF8) else WillowTheme.colors.text,
+            color = if (onDark) Color(0xFFFAFAF8) else WillowWordmarkGreen,
         )
     }
 }
@@ -294,11 +259,11 @@ fun SectionTitle(
 }
 
 private val avatarPalette = listOf(
-    Color(0xFF6257FF),
+    Color(0xFF00C853),
     Color(0xFF2084B2),
     Color(0xFF2D8A56),
     Color(0xFFD97706),
-    Color(0xFF9333EA),
+    Color(0xFF0B7A3E),
     Color(0xFFE11D48),
 )
 

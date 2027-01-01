@@ -7,3 +7,4 @@ build/
 infra/synapse/*.signing.key
 infra/synapse/homeserver.yaml
 infra/synapse/media_store/
+local.properties

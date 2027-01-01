@@ -31,7 +31,7 @@ import com.willow.app.ui.theme.*
 import com.willow.app.viewmodel.WillowUiState
 
 private val statusGradients = listOf(
-    listOf(WillowIris, WillowIrisLight),
+    listOf(WillowIris, WillowGreenDark),
     listOf(Color(0xFF0E7490), Color(0xFF22D3EE)),
     listOf(Color(0xFF15803D), Color(0xFF86EFAC)),
     listOf(Color(0xFFB45309), Color(0xFFFBBF24)),

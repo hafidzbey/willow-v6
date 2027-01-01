@@ -23,8 +23,8 @@ import com.willow.app.ui.components.InviteQrCode
 import com.willow.app.ui.components.SectionTitle
 import com.willow.app.ui.components.WillowBadge
 import com.willow.app.ui.components.WillowCard
+import com.willow.app.ui.theme.WillowGreenDark
 import com.willow.app.ui.theme.WillowIris
-import com.willow.app.ui.theme.WillowIrisLight
 import com.willow.app.ui.theme.WillowTheme
 import com.willow.app.viewmodel.WillowUiState
 import java.text.NumberFormat
@@ -49,7 +49,7 @@ fun PaymentsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Brush.linearGradient(listOf(WillowIris, WillowIrisLight)))
+                    .background(Brush.linearGradient(listOf(WillowIris, WillowGreenDark)))
                     .padding(18.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

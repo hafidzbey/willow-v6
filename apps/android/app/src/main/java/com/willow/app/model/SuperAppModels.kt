@@ -8,7 +8,7 @@ enum class AppThemeMode(val label: String) {
 
 enum class ChatWallpaper(val label: String) {
     DEFAULT("Default"),
-    IRIS_MIST("Iris Lembut"),
+    IRIS_MIST("Hijau Lembut"),
     MINT_LEAF("Daun Segar"),
     SKY_CLOUD("Awan Biru"),
     WARM_SAND("Pasir Hangat"),

@@ -21,10 +21,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.willow.app.R
 
-val WillowIris = Color(0xFF6257FF)
-val WillowIrisLight = Color(0xFF8B82FF)
-val WillowIrisSoftLight = Color(0xFFF0EFFF)
-val WillowIrisSoftDark = Color(0xFF1E1B3A)
+val WillowIris = Color(0xFF00C853)
+val WillowGreenDark = Color(0xFF0B7A3E)
+val WillowWordmarkGreen = Color(0xFF084C28)
+val WillowIrisLight = Color(0xFF2EE678)
+val WillowIrisSoftLight = Color(0xFFE8FBEF)
+val WillowIrisSoftDark = Color(0xFF0E2B1A)
 val DeepInk = Color(0xFF111318)
 val WillowWhite = Color(0xFFFAFAF8)
 val Cloud = Color(0xFFF1F2F4)
@@ -42,7 +44,7 @@ val Amber = Color(0xFFFFB020)
 val AmberTextLight = Color(0xFF9A6B00)
 val AmberSoftLight = Color(0xFFFFF4DC)
 val AmberSoftDark = Color(0xFF2D2310)
-val SuccessGreen = Color(0xFF20B26B)
+val SuccessGreen = Color(0xFF00C853)
 
 @Immutable
 data class WillowExtendedColors(
@@ -114,7 +116,7 @@ private val LightColorScheme = lightColorScheme(
     primary = WillowIris,
     onPrimary = Color.White,
     primaryContainer = WillowIrisSoftLight,
-    onPrimaryContainer = WillowIris,
+    onPrimaryContainer = WillowGreenDark,
     secondary = SignalBlue,
     onSecondary = DeepInk,
     tertiary = NewLeaf,
@@ -137,7 +139,7 @@ private val DarkColorScheme = darkColorScheme(
     primary = WillowIrisLight,
     onPrimary = Color(0xFF0E1014),
     primaryContainer = WillowIrisSoftDark,
-    onPrimaryContainer = Color(0xFFD8D3FF),
+    onPrimaryContainer = Color(0xFFB7F7CE),
     secondary = SignalBlue,
     onSecondary = DeepInk,
     tertiary = NewLeaf,
