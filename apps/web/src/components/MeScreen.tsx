@@ -3,6 +3,7 @@ import {
   Bell,
   ChevronRight,
   CreditCard,
+  Grid,
   Laptop,
   Layers,
   LogOut,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react'
 import { getSavedHomeserver } from '../lib/matrixAdapter'
 import { AccountSubScreens, type AccountSubView } from './AccountSubScreens'
+import { AllScreensExplorer } from './AllScreensExplorer'
 
 interface MeScreenProps {
   me: string
@@ -31,8 +33,13 @@ export function MeScreen({
   onLogout,
 }: MeScreenProps) {
   const [subView, setSubView] = useState<AccountSubView>(initialSubView)
+  const [showAllRoutes, setShowAllRoutes] = useState(false)
   const initial = me.replace(/^@/, '').slice(0, 2).toUpperCase() || 'W'
   const hs = getSavedHomeserver().replace(/^https?:\/\//, '')
+
+  if (showAllRoutes) {
+    return <AllScreensExplorer me={me} onBack={() => setShowAllRoutes(false)} />
+  }
 
   if (subView) {
     return (
@@ -46,6 +53,7 @@ export function MeScreen({
   }
 
   const rows = [
+    { icon: Grid, label: 'Semua Layar (95+ Rute)', sub: 'Jelajahi seluruh 95 rute inti & 12 Beta V4', onClick: () => setShowAllRoutes(true) },
     { icon: CreditCard, label: 'Paket & Kuota', sub: 'Gratis · 30 menit Notulen AI', onClick: () => setSubView('billing') },
     { icon: User, label: 'Akun Saya', sub: `@${me}:${hs}` },
     { icon: Shield, label: 'Privasi & Keamanan', sub: 'PRIVATE_ROOM & E2EE', onClick: () => setSubView('privacy') },
