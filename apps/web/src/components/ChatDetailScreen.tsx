@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import {
   ArrowLeft,
   CheckCheck,
   Columns3,
+  FileText,
   MoreVertical,
+  Paperclip,
   Phone,
   Pin,
   Plus,
@@ -26,8 +28,17 @@ interface ChatDetailScreenProps {
   onActivateWorkspace: () => void
   onToggleConsent: (allow: boolean) => void
   onSendMessage: (text: string) => Promise<void>
+  onSendFile?: (file: File) => Promise<void>
+  onTyping?: (typing: boolean) => void
   onOpenMessageMenu: (msg: ChatMessage) => void
   onStartCall?: (kind: 'voice' | 'video') => void
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 export function ChatDetailScreen({
@@ -41,18 +52,57 @@ export function ChatDetailScreen({
   onActivateWorkspace,
   onToggleConsent,
   onSendMessage,
+  onSendFile,
+  onTyping,
   onOpenMessageMenu,
   onStartCall,
 }: ChatDetailScreenProps) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [showActions, setShowActions] = useState(false)
   const listRef = useRef<HTMLDivElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const typingTimerRef = useRef<number | null>(null)
+  const isTypingRef = useRef(false)
 
   useEffect(() => {
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [room.id, room.messages.length])
+
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current !== null) {
+        window.clearTimeout(typingTimerRef.current)
+      }
+      if (isTypingRef.current) {
+        isTypingRef.current = false
+        onTyping?.(false)
+      }
+    }
+  }, [room.id, onTyping])
+
+  const handleInputChange = (val: string) => {
+    setText(val)
+    if (!onTyping) return
+    if (val.trim().length > 0) {
+      if (!isTypingRef.current) {
+        isTypingRef.current = true
+        onTyping(true)
+      }
+      if (typingTimerRef.current !== null) {
+        window.clearTimeout(typingTimerRef.current)
+      }
+      typingTimerRef.current = window.setTimeout(() => {
+        isTypingRef.current = false
+        onTyping(false)
+      }, 4000)
+    } else if (isTypingRef.current) {
+      isTypingRef.current = false
+      onTyping(false)
+    }
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -60,6 +110,14 @@ export function ChatDetailScreen({
     if (!clean || sending) return
     setSending(true)
     setText('')
+    if (typingTimerRef.current !== null) {
+      window.clearTimeout(typingTimerRef.current)
+      typingTimerRef.current = null
+    }
+    if (isTypingRef.current) {
+      isTypingRef.current = false
+      onTyping?.(false)
+    }
     try {
       await onSendMessage(clean)
     } finally {
@@ -67,8 +125,21 @@ export function ChatDetailScreen({
     }
   }
 
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file || !onSendFile || uploading) return
+    setUploading(true)
+    try {
+      await onSendFile(file)
+    } finally {
+      setUploading(false)
+    }
+  }
+
   const pinnedMsgs = room.messages.filter((m) => m.pinned)
   const initial = room.name.replace(/^@/, '').slice(0, 2).toUpperCase() || 'W'
+  const typingUsers = room.typingUsers || []
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-white">
@@ -89,8 +160,12 @@ export function ChatDetailScreen({
 
           <div className="min-w-0">
             <h2 className="truncate text-[15px] font-bold text-willow-ink">{room.name}</h2>
-            <p className="truncate text-[11px] text-willow-muted">
-              {room.users.length > 0 ? `${room.users.length} anggota` : room.kind}
+            <p className={`truncate text-[11px] ${typingUsers.length > 0 ? 'font-semibold text-willow-primary' : 'text-willow-muted'}`}>
+              {typingUsers.length > 0
+                ? `${typingUsers.join(', ')} sedang mengetik…`
+                : room.users.length > 0
+                  ? `${room.users.length} anggota`
+                  : room.kind}
             </p>
           </div>
         </div>
@@ -224,9 +299,38 @@ export function ChatDetailScreen({
                     </span>
                   )}
 
-                  <p className="whitespace-pre-wrap break-words text-[14.5px] leading-[1.4]">
-                    {m.text}
-                  </p>
+                  {m.media?.isImage && m.media.url ? (
+                    <div className="mb-1.5 overflow-hidden rounded-xl">
+                      <img
+                        src={m.media.url}
+                        alt={m.media.name}
+                        className="max-h-64 w-full rounded-xl object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                  ) : m.media?.url ? (
+                    <a
+                      href={m.media.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="mb-1.5 flex items-center gap-2 rounded-xl border border-willow-border bg-white/80 px-3 py-2 text-[13px] font-semibold text-willow-dark hover:bg-white"
+                    >
+                      <FileText className="h-4 w-4 shrink-0 text-willow-primary" />
+                      <span className="truncate">{m.media.name}</span>
+                      {m.media.size > 0 && (
+                        <span className="shrink-0 text-[11px] font-normal text-willow-muted">
+                          {formatBytes(m.media.size)}
+                        </span>
+                      )}
+                    </a>
+                  ) : null}
+
+                  {(!m.media?.url || m.text !== m.media.name) && (
+                    <p className="whitespace-pre-wrap break-words text-[14.5px] leading-[1.4]">
+                      {m.text}
+                    </p>
+                  )}
 
                   <div className="mt-1 flex items-center justify-end gap-1 text-[10.5px] text-willow-muted">
                     <span>{formatChatTime(m.time)}</span>
@@ -262,6 +366,13 @@ export function ChatDetailScreen({
         onSubmit={handleSubmit}
         className="flex items-center gap-2 border-t border-willow-border bg-white px-3 pb-[max(10px,env(safe-area-inset-bottom))] pt-2.5"
       >
+        <input
+          ref={fileInputRef}
+          type="file"
+          className="hidden"
+          onChange={(e) => void handleFileChange(e)}
+        />
+
         <button
           type="button"
           onClick={() => onExcludeChange(!excludeFromAi)}
@@ -275,10 +386,22 @@ export function ChatDetailScreen({
           <Plus className="h-5 w-5" />
         </button>
 
+        {onSendFile && (
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            title="Lampirkan foto atau file"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-willow-surface text-willow-muted transition hover:text-willow-ink disabled:opacity-45"
+          >
+            <Paperclip className="h-[18px] w-[18px]" />
+          </button>
+        )}
+
         <input
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Message..."
+          onChange={(e) => handleInputChange(e.target.value)}
+          placeholder={uploading ? 'Mengunggah lampiran…' : 'Message...'}
           className="flex-1 rounded-full bg-willow-surface px-4 py-2.5 text-[14.5px] text-willow-ink outline-none placeholder:text-willow-muted focus:ring-2 focus:ring-willow-primary/25"
         />
 

@@ -1,5 +1,18 @@
 import {
-  MATRIX_EVENTS,
+  ClientEvent,
+  createClient,
+  EventType,
+  MsgType,
+  Preset,
+  RoomEvent,
+  RoomMemberEvent,
+  SyncState,
+  type MatrixClient,
+  type MatrixEvent,
+  type Room,
+  type RoomMember,
+} from 'matrix-js-sdk'
+import {
   MATRIX_HOMESERVER_URL,
   WILLOW_MATRIX_EVENTS,
 } from './matrixConfig'
@@ -9,6 +22,7 @@ import type {
   ChatMessage,
   ChatRoom,
   DailyPrefs,
+  MatrixDeviceInfo,
   RoomKind,
   TaskPriority,
   TaskProposal,
@@ -25,8 +39,14 @@ interface MatrixSession {
 const SESSION_KEY = 'willow_v6_matrix_session'
 const HOMESERVER_KEY = 'willow_v6_homeserver'
 
-let syncBatchToken: string | null = null
-const roomCache = new Map<string, ChatRoom>()
+let matrixClient: MatrixClient | null = null
+let activeSession: MatrixSession | null = null
+let clientStarted = false
+let initialSyncPromise: Promise<void> | null = null
+let emitTimer: number | null = null
+
+const listeners = new Set<(rooms: ChatRoom[]) => void>()
+
 let cachedDailyPrefs: DailyPrefs = {
   enabled: true,
   escalate: true,
@@ -58,11 +78,11 @@ function getSession(): MatrixSession | null {
 function saveSession(session: MatrixSession | null) {
   if (!session) {
     localStorage.removeItem(SESSION_KEY)
-    syncBatchToken = null
-    roomCache.clear()
+    activeSession = null
   } else {
     localStorage.setItem(SESSION_KEY, JSON.stringify(session))
     setSavedHomeserver(session.homeserverUrl)
+    activeSession = session
   }
 }
 
@@ -82,118 +102,267 @@ function shortUser(userId: string): string {
   return userId.slice(1).split(':')[0] || userId
 }
 
-async function matrixFetch<T = any>(
-  homeserverUrl: string,
-  path: string,
-  options: RequestInit = {},
-  token?: string
-): Promise<T> {
-  const base = homeserverUrl.replace(/\/+$/, '')
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
-  }
-  if (token) {
-    headers.Authorization = `Bearer ${token}`
-  }
-  const res = await fetch(`${base}${path}`, {
-    ...options,
-    headers,
-  })
-  const text = await res.text()
-  let json: any = null
-  try {
-    json = text ? JSON.parse(text) : null
-  } catch {
-    json = null
-  }
-  if (!res.ok) {
-    const err = new Error(json?.error || `Matrix HTTP ${res.status}`) as Error & {
-      status?: number
-      errcode?: string
+function scheduleEmit() {
+  if (emitTimer !== null) return
+  emitTimer = window.setTimeout(() => {
+    emitTimer = null
+    if (!matrixClient) return
+    const list = getAllRoomsFromSdk()
+    for (const listener of listeners) {
+      try {
+        listener(list)
+      } catch {
+        // Ignore listener errors so other subscribers still receive updates
+      }
     }
-    err.status = res.status
-    err.errcode = json?.errcode
-    throw err
-  }
-  return json as T
+  }, 40)
 }
 
-function buildRoomFromSync(
-  roomId: string,
-  joined: any,
-  myUserId: string
-): ChatRoom {
-  const existing = roomCache.get(roomId)
-  const stateEvents: any[] = joined?.state?.events || []
-  const timelineEvents: any[] = joined?.timeline?.events || []
-  const allState = [...stateEvents, ...timelineEvents.filter((e) => e.state_key !== undefined)]
+function stopAndClearClient() {
+  if (emitTimer !== null) {
+    window.clearTimeout(emitTimer)
+    emitTimer = null
+  }
+  if (matrixClient) {
+    try {
+      matrixClient.removeAllListeners()
+      matrixClient.stopClient()
+    } catch {
+      // Ignore cleanup errors
+    }
+    matrixClient = null
+  }
+  clientStarted = false
+  initialSyncPromise = null
+}
 
-  let name = existing?.name || 'Obrolan'
-  let kind: RoomKind = existing?.kind || 'Group'
-  const usersSet = new Set<string>(existing?.users || [])
-  const yesSet = new Set<string>(existing?.yes || [])
-  let pinnedIds = new Set<string>()
-
-  // Track tasks stored in id.willow.task state events
-  const taskStateMap = new Map<string, any>()
-
-  for (const ev of allState) {
-    if (ev.type === MATRIX_EVENTS.ROOM_NAME && ev.content?.name) {
-      name = ev.content.name
-    } else if (ev.type === WILLOW_MATRIX_EVENTS.ROOM_KIND && ev.content?.kind) {
-      kind = ev.content.kind as RoomKind
-    } else if (ev.type === MATRIX_EVENTS.ROOM_MEMBER && ev.content?.membership === 'join') {
-      if (ev.state_key) usersSet.add(shortUser(ev.state_key))
-    } else if (ev.type === MATRIX_EVENTS.ROOM_PINNED && Array.isArray(ev.content?.pinned)) {
-      pinnedIds = new Set(ev.content.pinned)
-    } else if (ev.type === WILLOW_MATRIX_EVENTS.PRIVACY_MODE) {
-      if (ev.content?.mode === 'AI_WORKSPACE') {
-        kind = 'Workspace'
-        if (Array.isArray(ev.content?.consented)) {
-          ev.content.consented.forEach((u: string) => yesSet.add(u))
+function attachClientListeners(client: MatrixClient) {
+  client.on(ClientEvent.Sync, (state: SyncState) => {
+    if (
+      state === SyncState.Prepared ||
+      state === SyncState.Syncing ||
+      state === SyncState.Catchup
+    ) {
+      // Read daily prefs from account data if present
+      const prefsEv = client.getAccountData(WILLOW_MATRIX_EVENTS.DAILY_PREFS as any)
+      const content = prefsEv?.getContent()
+      if (content && typeof content === 'object' && 'enabled' in content) {
+        cachedDailyPrefs = {
+          enabled: Boolean(content.enabled),
+          escalate: Boolean(content.escalate),
+          start: String(content.start || '21:00'),
+          end: String(content.end || '07:00'),
         }
       }
-    } else if (ev.type === WILLOW_MATRIX_EVENTS.TASK && ev.state_key) {
-      taskStateMap.set(ev.state_key, ev.content)
+      scheduleEmit()
+    }
+  })
+
+  client.on(RoomEvent.Timeline, () => {
+    scheduleEmit()
+  })
+
+  client.on(RoomEvent.Receipt, () => {
+    scheduleEmit()
+  })
+
+  client.on(RoomEvent.Name, () => {
+    scheduleEmit()
+  })
+
+  client.on(RoomMemberEvent.Typing, () => {
+    scheduleEmit()
+  })
+
+  client.on(
+    RoomMemberEvent.Membership,
+    (_event: MatrixEvent, member: RoomMember) => {
+      const myUserId = client.getUserId()
+      if (
+        myUserId &&
+        member.userId === myUserId &&
+        member.membership === 'invite'
+      ) {
+        void client
+          .joinRoom(member.roomId)
+          .then(() => scheduleEmit())
+          .catch(() => {})
+      } else {
+        scheduleEmit()
+      }
+    }
+  )
+}
+
+function ensureClient(session: MatrixSession): MatrixClient {
+  if (
+    matrixClient &&
+    activeSession &&
+    activeSession.accessToken === session.accessToken &&
+    activeSession.userId === session.userId &&
+    activeSession.homeserverUrl === session.homeserverUrl
+  ) {
+    return matrixClient
+  }
+
+  stopAndClearClient()
+  activeSession = session
+
+  const client = createClient({
+    baseUrl: session.homeserverUrl,
+    accessToken: session.accessToken,
+    userId: session.userId,
+    deviceId: session.deviceId,
+    timelineSupport: true,
+  })
+  attachClientListeners(client)
+  matrixClient = client
+  return client
+}
+
+async function ensureClientStarted(session: MatrixSession): Promise<MatrixClient> {
+  const client = ensureClient(session)
+  if (!clientStarted) {
+    clientStarted = true
+    initialSyncPromise = new Promise<void>((resolve) => {
+      let settled = false
+      const done = () => {
+        if (settled) return
+        settled = true
+        window.clearTimeout(timer)
+        client.off(ClientEvent.Sync, onSync)
+        resolve()
+      }
+      const onSync = (state: SyncState) => {
+        if (state === SyncState.Prepared || state === SyncState.Syncing) {
+          done()
+        }
+      }
+      const timer = window.setTimeout(done, 12000)
+      client.on(ClientEvent.Sync, onSync)
+      void client.startClient({ initialSyncLimit: 40 })
+    })
+  }
+  if (initialSyncPromise) {
+    await initialSyncPromise
+  }
+  return client
+}
+
+function resolveMediaUrl(client: MatrixClient, mxcUrl?: string): string | undefined {
+  if (!mxcUrl || !mxcUrl.startsWith('mxc://')) return undefined
+  const httpUrl = client.mxcUrlToHttp(mxcUrl)
+  return httpUrl || undefined
+}
+
+function buildRoomFromSdk(room: Room, client: MatrixClient): ChatRoom {
+  const myUserId = client.getUserId() || activeSession?.userId || ''
+  const myShort = shortUser(myUserId)
+
+  const joinedMembers = room.getJoinedMembers()
+  const users = joinedMembers.map((m) => shortUser(m.userId))
+
+  const typingUsers = room
+    .getMembers()
+    .filter((m) => m.typing && m.userId !== myUserId)
+    .map((m) => shortUser(m.userId))
+
+  let kind: RoomKind = 'Group'
+  const kindEvent = room.currentState.getStateEvents(
+    WILLOW_MATRIX_EVENTS.ROOM_KIND as any,
+    ''
+  )
+  const kindVal = kindEvent?.getContent()?.kind
+  if (kindVal) {
+    kind = kindVal as RoomKind
+  } else if (users.length <= 2) {
+    kind = 'Personal'
+  }
+
+  let name = room.name || 'Obrolan'
+  if ((!room.name || room.name === 'Empty room' || room.name === 'Obrolan') && users.length <= 2) {
+    const other = users.find((u) => u !== myShort)
+    if (other) name = `@${other}`
+  }
+
+  const yesSet = new Set<string>()
+  const privacyEvent = room.currentState.getStateEvents(
+    WILLOW_MATRIX_EVENTS.PRIVACY_MODE as any,
+    ''
+  )
+  const privacyContent = privacyEvent?.getContent()
+  if (privacyContent?.mode === 'AI_WORKSPACE') {
+    kind = 'Workspace'
+    if (Array.isArray(privacyContent.consented)) {
+      for (const u of privacyContent.consented) yesSet.add(String(u))
     }
   }
 
-  // Fallback room name from other member if DM
-  if (name === 'Obrolan' && usersSet.size <= 2) {
-    const myShort = shortUser(myUserId)
-    const other = [...usersSet].find((u) => u !== myShort)
-    if (other) {
-      name = `@${other}`
-      if (!existing?.kind) kind = 'Personal'
+  const pinnedEvent = room.currentState.getStateEvents(
+    EventType.RoomPinnedEvents,
+    ''
+  )
+  const pinnedList = pinnedEvent?.getContent()?.pinned
+  const pinnedIds = new Set<string>(Array.isArray(pinnedList) ? pinnedList : [])
+
+  const taskStateMap = new Map<string, Record<string, any>>()
+  const taskEvents = room.currentState.getStateEvents(
+    WILLOW_MATRIX_EVENTS.TASK as any
+  )
+  if (Array.isArray(taskEvents)) {
+    for (const ev of taskEvents) {
+      const stateKey = ev.getStateKey()
+      if (stateKey) {
+        taskStateMap.set(stateKey, ev.getContent() || {})
+      }
     }
   }
 
+  const timelineEvents = room.getLiveTimeline().getEvents()
   const msgMap = new Map<string, ChatMessage>()
-  for (const m of existing?.messages || []) {
-    msgMap.set(m.id, m)
-  }
 
   for (const ev of timelineEvents) {
-    if (ev.type === MATRIX_EVENTS.ROOM_MESSAGE && ev.event_id) {
-      const text = ev.content?.body || ''
-      const taskMeta = taskStateMap.get(ev.event_id)
-      msgMap.set(ev.event_id, {
-        id: ev.event_id,
-        by: shortUser(ev.sender || ''),
-        text,
-        time: ev.origin_server_ts || Date.now(),
-        pinned: pinnedIds.has(ev.event_id),
-        eligible: !ev.content?.['id.willow.exclude_ai'],
-        reactions: msgMap.get(ev.event_id)?.reactions || [],
+    const evType = ev.getType()
+    const eventId = ev.getId()
+    const content = ev.getContent() || {}
+
+    if (evType === EventType.RoomMessage && eventId) {
+      const msgtype = content.msgtype
+      const isImage = msgtype === MsgType.Image
+      const isFile = msgtype === MsgType.File || msgtype === MsgType.Audio || msgtype === MsgType.Video
+      const mxcUrl = typeof content.url === 'string' ? content.url : undefined
+      const mediaUrl = resolveMediaUrl(client, mxcUrl)
+      const info = content.info || {}
+      const body = String(content.body || '')
+      const taskMeta = taskStateMap.get(eventId)
+
+      msgMap.set(eventId, {
+        id: eventId,
+        by: shortUser(ev.getSender() || ''),
+        text: body,
+        time: ev.getTs() || Date.now(),
+        pinned: pinnedIds.has(eventId),
+        eligible: !content['id.willow.exclude_ai'],
+        reactions: msgMap.get(eventId)?.reactions || [],
+        ...((isImage || isFile) && mediaUrl
+          ? {
+              media: {
+                name: body || (isImage ? 'Gambar' : 'Lampiran'),
+                size: Number(info.size || 0),
+                url: mediaUrl,
+                mimeType: typeof info.mimetype === 'string' ? info.mimetype : undefined,
+                isImage,
+              },
+            }
+          : {}),
         ...(taskMeta || {}),
       })
-    } else if (ev.type === MATRIX_EVENTS.REACTION) {
-      const rel = ev.content?.['m.relates_to']
+    } else if (evType === EventType.Reaction) {
+      const rel = content['m.relates_to']
       if (rel?.rel_type === 'm.annotation' && rel?.event_id && rel?.key) {
         const target = msgMap.get(rel.event_id)
         if (target) {
-          const by = shortUser(ev.sender || '')
+          const by = shortUser(ev.getSender() || '')
           const reactions = [...(target.reactions || [])]
           if (!reactions.some((r) => r.by === by && r.emoji === rel.key)) {
             reactions.push({ by, emoji: rel.key })
@@ -204,7 +373,6 @@ function buildRoomFromSync(
     }
   }
 
-  // Also apply task state updates to existing messages or standalone tasks
   for (const [taskKey, taskContent] of taskStateMap.entries()) {
     const existingMsg = msgMap.get(taskKey)
     if (existingMsg) {
@@ -216,62 +384,122 @@ function buildRoomFromSync(
     } else if (taskContent?.text) {
       msgMap.set(taskKey, {
         id: taskKey,
-        by: taskContent.owner || shortUser(myUserId),
-        text: taskContent.text,
-        time: taskContent.time || Date.now(),
+        by: String(taskContent.owner || myShort),
+        text: String(taskContent.text),
+        time: Number(taskContent.time || Date.now()),
         ...taskContent,
       })
     }
   }
 
   const messages = [...msgMap.values()].sort((a, b) => a.time - b.time)
-  const room: ChatRoom = {
-    id: roomId,
+
+  // Compute read/seen count from Matrix read receipts
+  let seenCount = messages.length
+  const readUpToId = myUserId ? room.getEventReadUpTo(myUserId) : null
+  if (readUpToId) {
+    const idx = messages.findIndex((m) => m.id === readUpToId)
+    if (idx >= 0) {
+      seenCount = idx + 1
+    }
+  } else {
+    const unreadNotifs = room.getUnreadNotificationCount() || 0
+    if (unreadNotifs > 0) {
+      seenCount = Math.max(0, messages.length - unreadNotifs)
+    }
+  }
+
+  return {
+    id: room.roomId,
     name,
     kind,
-    users: [...usersSet],
+    users,
     yes: [...yesSet],
-    seen: existing?.seen || {},
+    seen: myShort ? { [myShort]: seenCount } : {},
     messages,
+    typingUsers,
     daily: cachedDailyPrefs,
   }
-  roomCache.set(roomId, room)
-  return room
 }
 
-async function performSync(session: MatrixSession): Promise<ChatRoom[]> {
-  const qs = new URLSearchParams({
-    timeout: '0',
-    ...(syncBatchToken ? { since: syncBatchToken } : {}),
+function getAllRoomsFromSdk(): ChatRoom[] {
+  if (!matrixClient) return []
+  return matrixClient
+    .getRooms()
+    .filter((r) => r.getMyMembership() === 'join')
+    .map((r) => buildRoomFromSdk(r, matrixClient!))
+}
+
+export function subscribeRooms(listener: (rooms: ChatRoom[]) => void): () => void {
+  listeners.add(listener)
+  if (matrixClient && clientStarted) {
+    try {
+      listener(getAllRoomsFromSdk())
+    } catch {
+      // Ignore immediate emit error
+    }
+  }
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+async function sendReadReceiptForRoom(client: MatrixClient, roomId: string) {
+  const room = client.getRoom(roomId)
+  if (!room) return
+  const events = room.getLiveTimeline().getEvents()
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i]
+    if (ev.getId() && ev.getType() === EventType.RoomMessage) {
+      await client.sendReadReceipt(ev).catch(() => {})
+      break
+    }
+  }
+}
+
+export async function sendMatrixTyping(
+  roomId: string,
+  typing: boolean
+): Promise<void> {
+  if (!matrixClient) return
+  await matrixClient.sendTyping(roomId, typing, 5000).catch(() => {})
+}
+
+export async function uploadAndSendFile(
+  roomId: string,
+  file: File
+): Promise<void> {
+  const session = getSession()
+  if (!session) throw new Error('Sesi berakhir, silakan masuk kembali')
+  const client = await ensureClientStarted(session)
+  const uploaded = await client.uploadContent(file, {
+    type: file.type || 'application/octet-stream',
+    name: file.name,
   })
-  const data = await matrixFetch<any>(
-    session.homeserverUrl,
-    `/_matrix/client/v3/sync?${qs.toString()}`,
-    { method: 'GET' },
-    session.accessToken
-  )
+  const isImage = file.type.startsWith('image/')
+  await client.sendEvent(roomId, EventType.RoomMessage, {
+    msgtype: isImage ? MsgType.Image : MsgType.File,
+    body: file.name,
+    url: uploaded.content_uri,
+    info: {
+      mimetype: file.type || 'application/octet-stream',
+      size: file.size,
+    },
+  } as any)
+  scheduleEmit()
+}
 
-  if (data.next_batch) {
-    syncBatchToken = data.next_batch
-  }
-
-  // Auto-join invited rooms so 2-phone chat works seamlessly!
-  const invites = data?.rooms?.invite || {}
-  for (const invitedRoomId of Object.keys(invites)) {
-    await matrixFetch(
-      session.homeserverUrl,
-      `/_matrix/client/v3/join/${encodeURIComponent(invitedRoomId)}`,
-      { method: 'POST', body: JSON.stringify({}) },
-      session.accessToken
-    ).catch(() => {})
-  }
-
-  const joined = data?.rooms?.join || {}
-  for (const [roomId, roomData] of Object.entries(joined)) {
-    buildRoomFromSync(roomId, roomData, session.userId)
-  }
-
-  return [...roomCache.values()]
+export async function getMatrixDevices(): Promise<MatrixDeviceInfo[]> {
+  const session = getSession()
+  if (!session) return []
+  const client = await ensureClientStarted(session)
+  const res = await client.getDevices()
+  return (res.devices || []).map((d) => ({
+    deviceId: d.device_id,
+    displayName: d.display_name || d.device_id,
+    lastSeenIp: d.last_seen_ip,
+    lastSeenTs: d.last_seen_ts,
+  }))
 }
 
 export async function matrixApiCall<T = unknown>(
@@ -283,76 +511,73 @@ export async function matrixApiCall<T = unknown>(
     const session = getSession()
     if (!session) return null as T
     try {
-      const who = await matrixFetch<{ user_id: string }>(
-        session.homeserverUrl,
-        '/_matrix/client/v3/account/whoami',
-        { method: 'GET' },
-        session.accessToken
-      )
-      return (who.user_id ? shortUser(who.user_id) : null) as T
+      const client = ensureClient(session)
+      const who = await client.whoami()
+      if (!who.user_id) {
+        stopAndClearClient()
+        saveSession(null)
+        return null as T
+      }
+      await ensureClientStarted(session)
+      return shortUser(who.user_id) as T
     } catch {
+      stopAndClearClient()
       saveSession(null)
       return null as T
     }
   }
 
   if (op === 'login') {
-    const homeserverUrl = String(data.homeserver || getSavedHomeserver())
+    const homeserverUrl = String(data.homeserver || getSavedHomeserver()).replace(/\/+$/, '')
     const userInput = String(data.name || '').trim()
     const password = String(data.pass || '')
-    const res = await matrixFetch<{
-      user_id: string
-      access_token: string
-      device_id?: string
-    }>(homeserverUrl, '/_matrix/client/v3/login', {
-      method: 'POST',
-      body: JSON.stringify({
-        type: 'm.login.password',
-        identifier: {
-          type: 'm.id.user',
-          user: userInput,
-        },
-        password,
-        initial_device_display_name: 'Willow v6 Web',
-      }),
+    const tempClient = createClient({ baseUrl: homeserverUrl })
+    const res = await tempClient.loginRequest({
+      type: 'm.login.password',
+      identifier: {
+        type: 'm.id.user',
+        user: userInput,
+      },
+      password,
+      initial_device_display_name: 'Willow v6 Web',
     })
-    saveSession({
+    const session: MatrixSession = {
       homeserverUrl,
       accessToken: res.access_token,
       userId: res.user_id,
       deviceId: res.device_id,
-    })
+    }
+    saveSession(session)
+    await ensureClientStarted(session)
     return shortUser(res.user_id) as T
   }
 
   if (op === 'register') {
-    const homeserverUrl = String(data.homeserver || getSavedHomeserver())
+    const homeserverUrl = String(data.homeserver || getSavedHomeserver()).replace(/\/+$/, '')
     const username = String(data.name || '').trim().replace(/^@/, '').split(':')[0]
     const password = String(data.pass || '')
-    const body = {
-      username,
-      password,
-      initial_device_display_name: 'Willow v6 Web',
-      auth: { type: 'm.login.dummy' },
-    }
+    const tempClient = createClient({ baseUrl: homeserverUrl })
     try {
-      const res = await matrixFetch<{
-        user_id: string
-        access_token: string
-        device_id?: string
-      }>(homeserverUrl, '/_matrix/client/v3/register', {
-        method: 'POST',
-        body: JSON.stringify(body),
+      const res = await tempClient.registerRequest({
+        username,
+        password,
+        initial_device_display_name: 'Willow v6 Web',
+        auth: { type: 'm.login.dummy' },
       })
-      saveSession({
+      if (!res.access_token || !res.user_id) {
+        throw new Error('Registrasi tidak mengembalikan sesi aktif.')
+      }
+      const session: MatrixSession = {
         homeserverUrl,
         accessToken: res.access_token,
         userId: res.user_id,
         deviceId: res.device_id,
-      })
+      }
+      saveSession(session)
+      await ensureClientStarted(session)
       return shortUser(res.user_id) as T
     } catch (err: any) {
-      if (err?.status === 401) {
+      if (err?.httpStatus === 401 || err?.status === 401) {
         throw new Error(
           'Homeserver memerlukan verifikasi tambahan (CAPTCHA/Email) untuk registrasi baru. Silakan daftar di homeserver atau gunakan akun yang sudah ada.'
         )
@@ -362,15 +587,10 @@ export async function matrixApiCall<T = unknown>(
   }
 
   if (op === 'logout') {
-    const session = getSession()
-    if (session) {
-      await matrixFetch(
-        session.homeserverUrl,
-        '/_matrix/client/v3/logout',
-        { method: 'POST', body: JSON.stringify({}) },
-        session.accessToken
-      ).catch(() => {})
+    if (matrixClient) {
+      await matrixClient.logout(true).catch(() => {})
     }
+    stopAndClearClient()
     saveSession(null)
     return true as T
   }
@@ -382,17 +602,18 @@ export async function matrixApiCall<T = unknown>(
     throw err
   }
 
+  const client = await ensureClientStarted(session)
+
   if (op === 'list') {
-    const rooms = await performSync(session)
-    return rooms as T
+    return getAllRoomsFromSdk() as T
   }
 
   if (op === 'open') {
     const roomId = String(data.id)
-    await performSync(session)
-    const room = roomCache.get(roomId)
+    const room = client.getRoom(roomId)
     if (!room) throw new Error('Ruang tidak ditemukan')
-    return room as T
+    void sendReadReceiptForRoom(client, roomId)
+    return buildRoomFromSdk(room, client) as T
   }
 
   if (op === 'send') {
@@ -400,20 +621,17 @@ export async function matrixApiCall<T = unknown>(
     const txnId = String(data.key || createUuid())
     const text = String(data.text || '')
     const isPrivate = Boolean(data.private)
-    await matrixFetch(
-      session.homeserverUrl,
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${MATRIX_EVENTS.ROOM_MESSAGE}/${encodeURIComponent(txnId)}`,
+    await client.sendEvent(
+      roomId,
+      EventType.RoomMessage,
       {
-        method: 'PUT',
-        body: JSON.stringify({
-          msgtype: 'm.text',
-          body: text,
-          ...(isPrivate ? { 'id.willow.exclude_ai': true } : {}),
-        }),
-      },
-      session.accessToken
+        msgtype: MsgType.Text,
+        body: text,
+        ...(isPrivate ? { 'id.willow.exclude_ai': true } : {}),
+      } as any,
+      txnId
     )
-    await performSync(session)
+    scheduleEmit()
     return true as T
   }
 
@@ -427,28 +645,23 @@ export async function matrixApiCall<T = unknown>(
       .filter(Boolean)
       .map((u) => normalizeMatrixUsername(u, session.homeserverUrl))
 
-    const created = await matrixFetch<{ room_id: string }>(
-      session.homeserverUrl,
-      '/_matrix/client/v3/createRoom',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          name,
-          preset: kind === 'Personal' || kind === 'Private Room' ? 'trusted_private_chat' : 'private_chat',
-          is_direct: kind === 'Personal',
-          invite: invites,
-          initial_state: [
-            {
-              type: WILLOW_MATRIX_EVENTS.ROOM_KIND,
-              state_key: '',
-              content: { kind },
-            },
-          ],
-        }),
-      },
-      session.accessToken
-    )
-    await performSync(session)
+    const created = await client.createRoom({
+      name,
+      preset:
+        kind === 'Personal' || kind === 'Private Room'
+          ? Preset.TrustedPrivateChat
+          : Preset.PrivateChat,
+      is_direct: kind === 'Personal',
+      invite: invites,
+      initial_state: [
+        {
+          type: WILLOW_MATRIX_EVENTS.ROOM_KIND as any,
+          state_key: '',
+          content: { kind },
+        },
+      ],
+    })
+    scheduleEmit()
     return created.room_id as T
   }
 
@@ -456,23 +669,14 @@ export async function matrixApiCall<T = unknown>(
     const roomId = String(data.id)
     const eventId = String(data.mid)
     const emoji = String(data.emoji)
-    const txnId = createUuid()
-    await matrixFetch(
-      session.homeserverUrl,
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${MATRIX_EVENTS.REACTION}/${encodeURIComponent(txnId)}`,
-      {
-        method: 'PUT',
-        body: JSON.stringify({
-          'm.relates_to': {
-            rel_type: 'm.annotation',
-            event_id: eventId,
-            key: emoji,
-          },
-        }),
+    await client.sendEvent(roomId, EventType.Reaction, {
+      'm.relates_to': {
+        rel_type: 'm.annotation',
+        event_id: eventId,
+        key: emoji,
       },
-      session.accessToken
-    )
-    await performSync(session)
+    } as any)
+    scheduleEmit()
     return true as T
   }
 
@@ -480,31 +684,29 @@ export async function matrixApiCall<T = unknown>(
     const roomId = String(data.id)
     const eventId = String(data.mid)
     const pin = Boolean(data.pin)
-    const room = roomCache.get(roomId)
-    const pinned = new Set(
-      (room?.messages || []).filter((m) => m.pinned).map((m) => m.id)
-    )
+    const room = client.getRoom(roomId)
+    const pinnedEv = room?.currentState.getStateEvents(EventType.RoomPinnedEvents, '')
+    const current = pinnedEv?.getContent()?.pinned
+    const pinned = new Set<string>(Array.isArray(current) ? current : [])
     if (pin) pinned.add(eventId)
     else pinned.delete(eventId)
 
-    await matrixFetch(
-      session.homeserverUrl,
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/${MATRIX_EVENTS.ROOM_PINNED}`,
-      {
-        method: 'PUT',
-        body: JSON.stringify({ pinned: [...pinned] }),
-      },
-      session.accessToken
+    await client.sendStateEvent(
+      roomId,
+      EventType.RoomPinnedEvents,
+      { pinned: [...pinned] },
+      ''
     )
-    await performSync(session)
+    scheduleEmit()
     return true as T
   }
 
   if (op === 'mark' || op === 'newTask' || op === 'move' || op === 'review' || op === 'step') {
     const roomId = String(data.id)
     const taskId = String(data.mid || data.key || createUuid())
-    const room = roomCache.get(roomId)
-    const existing = room?.messages.find((m) => m.id === taskId)
+    const room = client.getRoom(roomId)
+    const built = room ? buildRoomFromSdk(room, client) : null
+    const existing = built?.messages.find((m) => m.id === taskId)
 
     let nextTask: Record<string, any> = {
       ...(existing || {}),
@@ -554,40 +756,35 @@ export async function matrixApiCall<T = unknown>(
       nextTask = { ...nextTask, steps }
     }
 
-    await matrixFetch(
-      session.homeserverUrl,
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/${WILLOW_MATRIX_EVENTS.TASK}/${encodeURIComponent(taskId)}`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(nextTask),
-      },
-      session.accessToken
+    await client.sendStateEvent(
+      roomId,
+      WILLOW_MATRIX_EVENTS.TASK as any,
+      nextTask,
+      taskId
     )
-    await performSync(session)
+    scheduleEmit()
     return true as T
   }
 
   if (op === 'workspace' || op === 'consent') {
     const roomId = String(data.id)
-    const room = roomCache.get(roomId)
+    const room = client.getRoom(roomId)
+    const built = room ? buildRoomFromSdk(room, client) : null
     const myShort = shortUser(session.userId)
-    const yes = new Set(room?.yes || [])
+    const yes = new Set(built?.yes || [])
     if (op === 'workspace' || data.allow) yes.add(myShort)
     else yes.delete(myShort)
 
-    await matrixFetch(
-      session.homeserverUrl,
-      `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/${WILLOW_MATRIX_EVENTS.PRIVACY_MODE}`,
+    await client.sendStateEvent(
+      roomId,
+      WILLOW_MATRIX_EVENTS.PRIVACY_MODE as any,
       {
-        method: 'PUT',
-        body: JSON.stringify({
-          mode: 'AI_WORKSPACE',
-          consented: [...yes],
-        }),
+        mode: 'AI_WORKSPACE',
+        consented: [...yes],
       },
-      session.accessToken
+      ''
     )
-    await performSync(session)
+    scheduleEmit()
     return true as T
   }
 
@@ -598,23 +795,20 @@ export async function matrixApiCall<T = unknown>(
       start: String(data.start || '21:00'),
       end: String(data.end || '07:00'),
     }
-    await matrixFetch(
-      session.homeserverUrl,
-      `/_matrix/client/v3/user/${encodeURIComponent(session.userId)}/account_data/${WILLOW_MATRIX_EVENTS.DAILY_PREFS}`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(cachedDailyPrefs),
-      },
-      session.accessToken
+    await client.setAccountData(
+      WILLOW_MATRIX_EVENTS.DAILY_PREFS as any,
+      cachedDailyPrefs as any
     )
+    scheduleEmit()
     return true as T
   }
 
   if (op === 'ask') {
     const roomId = String(data.id)
     const q = String(data.q || '').toLowerCase()
-    const room = roomCache.get(roomId)
-    const items = (room?.messages || []).filter(
+    const room = client.getRoom(roomId)
+    const built = room ? buildRoomFromSdk(room, client) : null
+    const items = (built?.messages || []).filter(
       (m) => m.eligible !== false && m.text.toLowerCase().includes(q)
     )
     const res: AssistantResult = {
@@ -629,8 +823,9 @@ export async function matrixApiCall<T = unknown>(
 
   if (op === 'buddyPlan') {
     const roomId = String(data.id)
-    const room = roomCache.get(roomId)
-    const proposals: TaskProposal[] = (room?.messages || [])
+    const room = client.getRoom(roomId)
+    const built = room ? buildRoomFromSdk(room, client) : null
+    const proposals: TaskProposal[] = (built?.messages || [])
       .filter((m) => m.eligible !== false && !m.tag && /\b(tolong|cek|buat|kirim|review|siapkan)\b/i.test(m.text))
       .slice(-5)
       .map((m) => ({

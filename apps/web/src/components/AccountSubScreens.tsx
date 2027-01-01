@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -8,6 +8,8 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
+import { getMatrixDevices } from '../lib/matrixAdapter'
+import type { MatrixDeviceInfo } from '../types'
 
 export type AccountSubView =
   | null
@@ -35,6 +37,29 @@ export function AccountSubScreens({
   const [paymentStatus, setPaymentStatus] = useState<'pending' | 'verified'>('pending')
   const [privateDefault, setPrivateDefault] = useState(true)
   const [twoStep, setTwoStep] = useState(false)
+  const [devices, setDevices] = useState<MatrixDeviceInfo[]>([])
+  const [loadingDevices, setLoadingDevices] = useState(false)
+  const [devicesError, setDevicesError] = useState('')
+
+  useEffect(() => {
+    if (view !== 'devices') return
+    let active = true
+    setLoadingDevices(true)
+    setDevicesError('')
+    getMatrixDevices()
+      .then((list) => {
+        if (active) setDevices(list)
+      })
+      .catch((err: any) => {
+        if (active) setDevicesError(err?.message || 'Gagal memuat daftar perangkat')
+      })
+      .finally(() => {
+        if (active) setLoadingDevices(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [view])
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-white">
@@ -219,13 +244,49 @@ export function AccountSubScreens({
 
         {view === 'devices' && (
           <div className="space-y-3">
-            <div className="flex items-center gap-3 rounded-2xl border border-willow-border p-3.5">
-              <Laptop className="h-6 w-6 text-willow-primary" />
-              <div>
-                <p className="text-[14px] font-semibold text-willow-ink">Willow v6 Web (Aktif)</p>
-                <p className="text-[12px] text-willow-muted">Matrix Client-Server v1.20 · Sinkron</p>
+            {loadingDevices && (
+              <p className="py-6 text-center text-[13px] text-willow-muted">
+                Memuat perangkat aktif dari Synapse…
+              </p>
+            )}
+            {devicesError && (
+              <p className="rounded-2xl bg-red-50 px-3.5 py-2.5 text-[12.5px] text-willow-danger">
+                {devicesError}
+              </p>
+            )}
+            {!loadingDevices && !devicesError && devices.length === 0 && (
+              <p className="py-6 text-center text-[13px] text-willow-muted">
+                Tidak ada perangkat aktif ditemukan.
+              </p>
+            )}
+            {devices.map((d) => (
+              <div
+                key={d.deviceId}
+                className="flex items-start gap-3 rounded-2xl border border-willow-border p-3.5"
+              >
+                <Laptop className="mt-0.5 h-6 w-6 shrink-0 text-willow-primary" />
+                <div className="min-w-0">
+                  <p className="truncate text-[14px] font-semibold text-willow-ink">
+                    {d.displayName}
+                  </p>
+                  <p className="font-mono text-[11.5px] text-willow-muted">
+                    ID: {d.deviceId}
+                  </p>
+                  {(d.lastSeenIp || d.lastSeenTs) && (
+                    <p className="mt-0.5 text-[11.5px] text-willow-muted">
+                      {d.lastSeenIp ? `IP ${d.lastSeenIp}` : ''}
+                      {d.lastSeenIp && d.lastSeenTs ? ' · ' : ''}
+                      {d.lastSeenTs
+                        ? new Date(d.lastSeenTs).toLocaleString('id-ID', {
+                            dateStyle: 'short',
+                            timeStyle: 'short',
+                          })
+                        : ''}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
+            ))}
           </div>
         )}
 

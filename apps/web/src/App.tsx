@@ -18,6 +18,11 @@ import {
   NewTaskSheet,
 } from './components/Sheets'
 import { apiCall, setUnauthorizedHandler } from './lib/api'
+import {
+  sendMatrixTyping,
+  subscribeRooms,
+  uploadAndSendFile,
+} from './lib/matrixAdapter'
 import { createUuid, roomUnread, todayWita } from './lib/helpers'
 import type {
   AssistantResult,
@@ -137,15 +142,19 @@ export default function App() {
 
   useEffect(() => {
     if (!me) return
-    const id = window.setInterval(() => {
-      if (!meRef.current || document.hidden) return
-      const active = document.activeElement
-      if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')) return
-      if (screenRef.current === 'assistant') return
-      void syncRooms(true)
-    }, 3000)
-    return () => window.clearInterval(id)
-  }, [me, syncRooms])
+    const unsubscribe = subscribeRooms((list) => {
+      const sorted = sortRooms(list || [])
+      setRooms(sorted)
+      const currentRoomId = roomIdRef.current
+      if (currentRoomId) {
+        const found = sorted.find((r) => r.id === currentRoomId)
+        if (found) setActiveRoom(found)
+      }
+    })
+    return () => {
+      unsubscribe()
+    }
+  }, [me])
 
   const openRoom = useCallback(
     async (id: string) => {
@@ -610,6 +619,16 @@ export default function App() {
             onActivateWorkspace={() => void handleActivateWorkspace()}
             onToggleConsent={(allow) => void handleToggleConsent(allow)}
             onSendMessage={handleSendMessage}
+            onSendFile={async (file) => {
+              try {
+                await uploadAndSendFile(activeRoom.id, file)
+                toast('Lampiran terkirim')
+              } catch (err: any) {
+                toast(err?.message || 'Gagal mengunggah file')
+                throw err
+              }
+            }}
+            onTyping={(isTyping) => void sendMatrixTyping(activeRoom.id, isTyping)}
             onOpenMessageMenu={(msg) => setModal({ type: 'message', message: msg })}
             onStartCall={(kind) => {
               setActiveCall({ id: activeRoom.id, name: activeRoom.name, kind })

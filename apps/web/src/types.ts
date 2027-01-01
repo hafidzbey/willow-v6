@@ -96,7 +96,20 @@ export interface ChatMessage {
   source?: string | null
   sourceRoom?: string
   sourceTask?: string
-  media?: { size: number; name: string }
+  media?: {
+    size: number
+    name: string
+    url?: string
+    mimeType?: string
+    isImage?: boolean
+  }
+}
+
+export interface MatrixDeviceInfo {
+  deviceId: string
+  displayName: string
+  lastSeenIp?: string
+  lastSeenTs?: number
 }
 
 export interface ChatRoom {
@@ -107,6 +120,7 @@ export interface ChatRoom {
   yes: string[]
   seen: Record<string, number>
   messages: ChatMessage[]
+  typingUsers?: string[]
   files?: OfficeFile[]
   events?: Meeting[]
   limit?: number
