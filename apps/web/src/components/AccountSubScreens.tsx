@@ -1,8 +1,11 @@
 import { ArrowLeft } from 'lucide-react'
 import { AppearanceView } from './account/AppearanceView'
 import { BillingViews } from './account/BillingViews'
+import { ContactsView } from './account/ContactsView'
 import { DevicesView } from './account/DevicesView'
+import { NotificationsView } from './account/NotificationsView'
 import { PrivacyView } from './account/PrivacyView'
+import { ReportsView } from './account/ReportsView'
 
 export type AccountSubView =
   | null
@@ -10,6 +13,9 @@ export type AccountSubView =
   | 'checkout'
   | 'payment-status'
   | 'privacy'
+  | 'notifications'
+  | 'contacts'
+  | 'reports'
   | 'devices'
   | 'appearance'
 
@@ -25,6 +31,9 @@ const VIEW_TITLES: Record<Exclude<AccountSubView, null>, string> = {
   checkout: 'Checkout Paket',
   'payment-status': 'Status Pembayaran',
   privacy: 'Privasi & Keamanan',
+  notifications: 'Notifikasi',
+  contacts: 'Kontak & Blokir',
+  reports: 'Laporan & Ekspor Data',
   devices: 'Perangkat & Sinkronisasi',
   appearance: 'Tampilan & Tema',
 }
@@ -58,6 +67,9 @@ export function AccountSubScreens({
           <BillingViews view={view} onNavigate={onNavigate} />
         )}
         {view === 'privacy' && <PrivacyView me={me} />}
+        {view === 'notifications' && <NotificationsView />}
+        {view === 'contacts' && <ContactsView />}
+        {view === 'reports' && <ReportsView />}
         {view === 'devices' && <DevicesView me={me} />}
         {view === 'appearance' && <AppearanceView />}
       </div>

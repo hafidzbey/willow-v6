@@ -4,6 +4,7 @@ import {
   ChevronRight,
   CreditCard,
   Download,
+  Flag,
   Laptop,
   Layers,
   LogOut,
@@ -12,6 +13,7 @@ import {
   Shield,
   Sparkles,
   User,
+  Users,
 } from 'lucide-react'
 import { getApiHostLabel } from '../lib/willowApiAdapter'
 import { AccountSubScreens, type AccountSubView } from './AccountSubScreens'
@@ -47,13 +49,15 @@ export function MeScreen({
   }
 
   const rows = [
-    { icon: CreditCard, label: 'Paket & Kuota', sub: 'Gratis · 30 menit Notulen AI', onClick: () => setSubView('billing') },
+    { icon: CreditCard, label: 'Paket & Kuota', sub: 'Pratinjau paket beta', onClick: () => setSubView('billing') },
     { icon: User, label: 'Akun Saya', sub: `@${me} · ${hs}` },
     { icon: Shield, label: 'Privasi & Keamanan', sub: 'PRIVATE_ROOM & HTTPS/TLS', onClick: () => setSubView('privacy') },
-    { icon: Bell, label: 'Notifikasi', sub: 'Aktif' },
+    { icon: Bell, label: 'Notifikasi', sub: 'Inbox server (PostgreSQL)', onClick: () => setSubView('notifications') },
+    { icon: Users, label: 'Kontak & Blokir', sub: 'Izin kontak & blokir user', onClick: () => setSubView('contacts') },
+    { icon: Flag, label: 'Laporan & Ekspor Data', sub: 'Lapor penyalahgunaan & ekspor akun', onClick: () => setSubView('reports') },
     { icon: Laptop, label: 'Perangkat & Sinkronisasi', sub: 'Willow NestJS API', onClick: () => setSubView('devices') },
     { icon: Layers, label: 'Workspace', onClick: onOpenWork },
-    { icon: Sparkles, label: 'Pencarian Pesan', sub: 'AI Workbuddy segera hadir', onClick: onOpenAi },
+    { icon: Sparkles, label: 'AI Catch Up & Pencarian', sub: 'Mode lokal (tanpa LLM cloud)', onClick: onOpenAi },
     { icon: Palette, label: 'Tampilan & Tema', sub: 'Willow Hijau', onClick: () => setSubView('appearance') },
   ]
 

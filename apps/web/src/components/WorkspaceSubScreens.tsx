@@ -330,8 +330,8 @@ export function WorkspaceSubScreens({
             </div>
             <p className="text-[13px] leading-relaxed">
               Perekaman audio persisten, layanan transkripsi STT, ledger kuota Notulen AI
-              (`quota_bucket` / `quota_reservation`), dan hasil Meeting Minutes belum
-              diimplementasikan di `apps/api`. Angka simulasi statis telah dihapus agar tidak
+              (<code>quota_bucket</code> / <code>quota_reservation</code>), dan hasil Meeting Minutes belum
+              diimplementasikan di <code>apps/api</code>. Angka simulasi statis telah dihapus agar tidak
               menyesatkan.
             </p>
             <button
@@ -349,7 +349,7 @@ export function WorkspaceSubScreens({
             <div className="flex items-center justify-between text-[12px]">
               <span className="inline-flex items-center gap-1.5 font-semibold text-willow-dark">
                 <CalendarIcon className="h-4 w-4" />
-                Pengingat Aktif (`/v1/reminders`)
+                Pengingat Aktif (<code>/v1/reminders</code>)
               </span>
               <span className="rounded-full bg-willow-light px-2 py-0.5 text-[10.5px] font-bold text-willow-dark">
                 PostgreSQL Live
