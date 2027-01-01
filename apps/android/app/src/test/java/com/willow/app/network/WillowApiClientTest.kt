@@ -274,7 +274,8 @@ class WillowApiClientTest {
         val detail = apiClient.getConversation(convId)
         assertEquals(convId, detail.id)
         assertEquals("Operasional Gudang", detail.title)
-        assertEquals("AI_WORKSPACE", detail.privacyMode)
+        assertEquals(ApiConversationScope.ORGANIZATION, detail.scope)
+        assertEquals(ApiPrivacyMode.AI_WORKSPACE, detail.privacyMode)
         assertEquals(42, detail.lastSeq)
         assertEquals(1, detail.participants.size)
         assertEquals("Nadia", detail.participants.first().displayName)
@@ -751,5 +752,122 @@ class WillowApiClientTest {
         assertEquals("application/octet-stream", result.contentType)
         assertEquals("attachment; filename=\"test.bin\"", result.contentDisposition)
         assertEquals("willow-streaming-media-payload", out.toString("UTF-8"))
+    }
+
+    @Test
+    fun sensitiveDtosRedactSecretsAndPayloadsInToString() {
+        val otp = OtpRequestResponse(otpToken = "otp-secret", expiresAt = "2027-01-01T00:00:00Z", devCode = "654321")
+        assertFalse(otp.toString().contains("otp-secret"))
+        assertFalse(otp.toString().contains("654321"))
+        assertTrue(otp.toString().contains("otpToken=***"))
+        assertTrue(otp.toString().contains("devCode=***"))
+
+        val device = DeviceInfoPayload(installationId = "inst-1", pushToken = "fcm-super-secret")
+        assertFalse(device.toString().contains("fcm-super-secret"))
+        assertTrue(device.toString().contains("pushToken=***"))
+
+        val authResult = AuthResultDto(
+            tokens = AuthTokens("acc-secret", "ref-secret", "t1", "t2"),
+            user = PublicUserDto("u1", "Anna", "anna", null, null, null, true),
+            isNewUser = false,
+        )
+        assertFalse(authResult.toString().contains("acc-secret"))
+        assertFalse(authResult.toString().contains("ref-secret"))
+
+        val upload = MediaUploadRequest(
+            filename = "video.mp4",
+            mimeType = "video/mp4",
+            base64Data = "AAAA_VERY_LARGE_BASE64_PAYLOAD_BBBB",
+            sizeBytes = 3_500_000_000L,
+        )
+        assertFalse(upload.toString().contains("AAAA_VERY_LARGE_BASE64_PAYLOAD_BBBB"))
+        assertTrue(upload.toString().contains("<redacted:"))
+
+        val download = MediaDownloadDto(ByteArray(12), "application/octet-stream", null)
+        assertTrue(download.toString().contains("<12 bytes>"))
+    }
+
+    @Test
+    fun wireEnumsFailClosedToStrictestDefaults() {
+        assertEquals(ApiPrivacyMode.PRIVATE_ROOM, ApiPrivacyMode.fromWire(null))
+        assertEquals(ApiPrivacyMode.PRIVATE_ROOM, ApiPrivacyMode.fromWire("SOMETHING_NEW"))
+        assertEquals(ApiPrivacyMode.AI_WORKSPACE, ApiPrivacyMode.fromWire("ai_workspace"))
+
+        assertEquals(ApiConversationScope.PERSONAL, ApiConversationScope.fromWire(null))
+        assertEquals(ApiConversationScope.PERSONAL, ApiConversationScope.fromWire("UNKNOWN"))
+        assertEquals(ApiConversationScope.ORGANIZATION, ApiConversationScope.fromWire("ORGANIZATION"))
+
+        assertNull(ApiGroupRole.fromWire(null))
+        assertNull(ApiGroupRole.fromWire("   "))
+        assertEquals(ApiGroupRole.GUEST, ApiGroupRole.fromWire("SUPERADMIN"))
+        assertEquals(ApiGroupRole.ADMIN, ApiGroupRole.fromWire("admin"))
+    }
+
+    @Test
+    fun conversationLastMessageParsesNullableSenderIdAndDeletedAt() = runBlocking {
+        tokenStore.saveTokens(AuthTokens("t", "r", "e1", "e2"))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "id": "conv-1",
+                      "scope": "PERSONAL",
+                      "type": "DIRECT",
+                      "privacyMode": "PRIVATE_ROOM",
+                      "lastSeq": 5,
+                      "createdAt": "2027-01-01T00:00:00Z",
+                      "updatedAt": "2027-01-01T00:05:00Z",
+                      "participants": [],
+                      "lastMessage": {
+                        "id": "msg-5",
+                        "senderId": null,
+                        "body": "",
+                        "seq": 5,
+                        "createdAt": "2027-01-01T00:05:00Z",
+                        "deletedAt": "2027-01-01T00:06:00Z"
+                      }
+                    }
+                    """.trimIndent()
+                )
+        )
+
+        val detail = apiClient.getConversation("conv-1")
+        assertNotNull(detail.lastMessage)
+        assertNull(detail.lastMessage!!.senderId)
+        assertEquals("2027-01-01T00:06:00Z", detail.lastMessage!!.deletedAt)
+        assertTrue(detail.lastMessage!!.isDeleted)
+    }
+
+    @Test
+    fun uploadMediaParsesSizeBytesGreaterThanIntMaxValue() = runBlocking {
+        tokenStore.saveTokens(AuthTokens("t", "r", "e1", "e2"))
+        val largeSize = 3_500_000_000L
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "id": "media-big",
+                      "url": "https://cdn.willow.test/big.mp4",
+                      "filename": "big.mp4",
+                      "mimeType": "video/mp4",
+                      "sizeBytes": $largeSize,
+                      "sha256": "abc123"
+                    }
+                    """.trimIndent()
+                )
+        )
+
+        val result = apiClient.uploadMedia(
+            MediaUploadRequest(
+                filename = "big.mp4",
+                mimeType = "video/mp4",
+                sizeBytes = largeSize,
+            )
+        )
+        assertEquals(largeSize, result.sizeBytes)
     }
 }

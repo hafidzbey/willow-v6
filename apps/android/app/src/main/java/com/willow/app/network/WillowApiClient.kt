@@ -194,15 +194,15 @@ class WillowApiClient(
     }
 
     suspend fun createConversation(
-        scope: String,
-        privacyMode: String = "PRIVATE_ROOM",
+        scope: ApiConversationScope,
+        privacyMode: ApiPrivacyMode = ApiPrivacyMode.PRIVATE_ROOM,
         memberIds: List<String>,
         workspaceId: String? = null,
         title: String? = null,
     ): JSONObject {
         val body = JSONObject().apply {
-            put("scope", scope)
-            put("privacyMode", privacyMode)
+            put("scope", scope.name)
+            put("privacyMode", privacyMode.name)
             put("memberIds", JSONArray(memberIds))
             if (!workspaceId.isNullOrBlank()) put("workspaceId", workspaceId)
             if (!title.isNullOrBlank()) put("title", title.trim())
@@ -345,7 +345,7 @@ class WillowApiClient(
                         description = g.optNullableString("description"),
                         photoUrl = g.optNullableString("photoUrl"),
                         memberCount = g.optInt("memberCount", 0),
-                        myRole = g.optNullableString("myRole"),
+                        myRole = ApiGroupRole.fromWire(g.optNullableString("myRole")),
                         lastSeq = g.optInt("lastSeq", 0),
                         lastReadSeq = g.optInt("lastReadSeq", 0),
                         unread = g.optInt("unread", 0),
@@ -379,7 +379,7 @@ class WillowApiClient(
             description = json.optNullableString("description"),
             photoUrl = json.optNullableString("photoUrl"),
             memberCount = json.optInt("memberCount", json.optJSONArray("members")?.length() ?: 0),
-            myRole = json.optNullableString("myRole"),
+            myRole = ApiGroupRole.fromWire(json.optNullableString("myRole")),
         )
     }
 
@@ -405,7 +405,7 @@ class WillowApiClient(
             url = json.getString("url"),
             filename = json.getString("filename"),
             mimeType = json.getString("mimeType"),
-            sizeBytes = json.getInt("sizeBytes"),
+            sizeBytes = json.getLong("sizeBytes"),
             sha256 = json.getString("sha256"),
         )
     }
@@ -477,7 +477,7 @@ class WillowApiClient(
             url = json.getString("url"),
             filename = json.getString("filename"),
             mimeType = json.getString("mimeType"),
-            sizeBytes = json.getInt("sizeBytes"),
+            sizeBytes = json.getLong("sizeBytes"),
             sha256 = json.getString("sha256"),
         )
     }
@@ -906,10 +906,11 @@ class WillowApiClient(
         if (json == null) return null
         return ConversationLastMessageDto(
             id = json.getString("id"),
-            senderId = json.optString("senderId", ""),
+            senderId = json.optNullableString("senderId")?.takeIf { it.isNotBlank() },
             body = json.optString("body", ""),
             seq = json.optInt("seq", 0),
             createdAt = json.getString("createdAt"),
+            deletedAt = json.optNullableString("deletedAt"),
         )
     }
 
@@ -930,8 +931,8 @@ class WillowApiClient(
         return ConversationSummaryDto(
             id = json.getString("id"),
             type = json.optString("type", "DIRECT"),
-            scope = json.optString("scope", "PERSONAL"),
-            privacyMode = json.optString("privacyMode", "PRIVATE_ROOM"),
+            scope = ApiConversationScope.fromWire(json.optNullableString("scope")),
+            privacyMode = ApiPrivacyMode.fromWire(json.optNullableString("privacyMode")),
             organizationId = json.optNullableString("organizationId"),
             workspaceId = json.optNullableString("workspaceId"),
             title = json.optNullableString("title"),
@@ -969,12 +970,12 @@ class WillowApiClient(
         }
         return ConversationDetailDto(
             id = json.getString("id"),
-            scope = json.optString("scope", "PERSONAL"),
+            scope = ApiConversationScope.fromWire(json.optNullableString("scope")),
             type = json.optString("type", "DIRECT"),
             title = json.optNullableString("title"),
             organizationId = json.optNullableString("organizationId"),
             workspaceId = json.optNullableString("workspaceId"),
-            privacyMode = json.optString("privacyMode", "PRIVATE_ROOM"),
+            privacyMode = ApiPrivacyMode.fromWire(json.optNullableString("privacyMode")),
             lastSeq = json.optInt("lastSeq", 0),
             createdAt = json.getString("createdAt"),
             updatedAt = json.getString("updatedAt"),

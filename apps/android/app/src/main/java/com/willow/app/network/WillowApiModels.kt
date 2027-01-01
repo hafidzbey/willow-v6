@@ -1,6 +1,7 @@
 package com.willow.app.network
 
 import java.io.IOException
+import java.util.Locale
 
 /**
  * Structured HTTP error raised by [WillowApiClient] when the Willow NestJS API rejects a request.
@@ -12,13 +13,72 @@ class WillowApiException(
     val correlationId: String? = null,
 ) : IOException(message)
 
+// --- Strict Fail-Safe Wire Enums ---
+
+enum class ApiPrivacyMode {
+    PRIVATE_ROOM,
+    AI_WORKSPACE,
+    ;
+
+    companion object {
+        /** Unknown or missing wire values fail closed to the strictest mode ([PRIVATE_ROOM]). */
+        fun fromWire(raw: String?): ApiPrivacyMode = when (raw?.trim()?.uppercase(Locale.ROOT)) {
+            "AI_WORKSPACE" -> AI_WORKSPACE
+            else -> PRIVATE_ROOM
+        }
+    }
+}
+
+enum class ApiConversationScope {
+    PERSONAL,
+    ORGANIZATION,
+    ;
+
+    companion object {
+        /** Unknown or missing wire values default to the narrowest scope ([PERSONAL]). */
+        fun fromWire(raw: String?): ApiConversationScope = when (raw?.trim()?.uppercase(Locale.ROOT)) {
+            "ORGANIZATION" -> ORGANIZATION
+            else -> PERSONAL
+        }
+    }
+}
+
+enum class ApiGroupRole {
+    OWNER,
+    ADMIN,
+    MEMBER,
+    GUEST,
+    ;
+
+    companion object {
+        /**
+         * Returns `null` when absent/blank; unknown non-blank roles default to least-privileged [GUEST]
+         * so a new server role never accidentally grants elevated client UI privileges.
+         */
+        fun fromWire(raw: String?): ApiGroupRole? {
+            val normalized = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+            if (normalized.isEmpty()) return null
+            return when (normalized) {
+                "OWNER" -> OWNER
+                "ADMIN" -> ADMIN
+                "MEMBER" -> MEMBER
+                "GUEST" -> GUEST
+                else -> GUEST
+            }
+        }
+    }
+}
+
 // --- Auth & User DTOs ---
 
 data class OtpRequestResponse(
     val otpToken: String,
     val expiresAt: String,
     val devCode: String? = null,
-)
+) {
+    override fun toString(): String =
+        "OtpRequestResponse(otpToken=***, expiresAt=$expiresAt, devCode=${if (devCode != null) "***" else "null"})"
+}
 
 data class DeviceInfoPayload(
     val installationId: String,
@@ -27,7 +87,10 @@ data class DeviceInfoPayload(
     val osVersion: String? = null,
     val appVersion: String? = null,
     val pushToken: String? = null,
-)
+) {
+    override fun toString(): String =
+        "DeviceInfoPayload(installationId=$installationId, platform=$platform, model=$model, osVersion=$osVersion, appVersion=$appVersion, pushToken=${if (pushToken != null) "***" else "null"})"
+}
 
 data class AuthTokens(
     val accessToken: String,
@@ -86,11 +149,14 @@ data class ConversationParticipantDto(
 
 data class ConversationLastMessageDto(
     val id: String,
-    val senderId: String,
+    val senderId: String?,
     val body: String,
     val seq: Int,
     val createdAt: String,
-)
+    val deletedAt: String? = null,
+) {
+    val isDeleted: Boolean get() = !deletedAt.isNullOrBlank()
+}
 
 data class ConversationCallerCursorDto(
     val lastReadSeq: Int,
@@ -100,8 +166,8 @@ data class ConversationCallerCursorDto(
 data class ConversationSummaryDto(
     val id: String,
     val type: String,
-    val scope: String,
-    val privacyMode: String,
+    val scope: ApiConversationScope,
+    val privacyMode: ApiPrivacyMode,
     val organizationId: String?,
     val workspaceId: String?,
     val title: String?,
@@ -115,12 +181,12 @@ data class ConversationSummaryDto(
 
 data class ConversationDetailDto(
     val id: String,
-    val scope: String,
+    val scope: ApiConversationScope,
     val type: String,
     val title: String?,
     val organizationId: String?,
     val workspaceId: String?,
-    val privacyMode: String,
+    val privacyMode: ApiPrivacyMode,
     val lastSeq: Int,
     val createdAt: String,
     val updatedAt: String,
@@ -190,7 +256,7 @@ data class GroupSummaryDto(
     val description: String?,
     val photoUrl: String?,
     val memberCount: Int,
-    val myRole: String?,
+    val myRole: ApiGroupRole?,
     val lastSeq: Int,
     val lastReadSeq: Int,
     val unread: Int,
@@ -210,7 +276,7 @@ data class GroupDetailDto(
     val description: String?,
     val photoUrl: String?,
     val memberCount: Int,
-    val myRole: String?,
+    val myRole: ApiGroupRole?,
 )
 
 // --- Media DTOs ---
@@ -219,17 +285,20 @@ data class MediaUploadRequest(
     val filename: String,
     val mimeType: String,
     val base64Data: String? = null,
-    val sizeBytes: Int? = null,
+    val sizeBytes: Long? = null,
     val sha256: String? = null,
     val conversationId: String? = null,
-)
+) {
+    override fun toString(): String =
+        "MediaUploadRequest(filename=$filename, mimeType=$mimeType, base64Data=${if (base64Data != null) "<redacted:${base64Data.length} chars>" else "null"}, sizeBytes=$sizeBytes, sha256=$sha256, conversationId=$conversationId)"
+}
 
 data class MediaUploadResultDto(
     val id: String,
     val url: String,
     val filename: String,
     val mimeType: String,
-    val sizeBytes: Int,
+    val sizeBytes: Long,
     val sha256: String,
 )
 
@@ -238,6 +307,9 @@ data class MediaDownloadDto(
     val contentType: String?,
     val contentDisposition: String?,
 ) {
+    override fun toString(): String =
+        "MediaDownloadDto(bytes=<${bytes.size} bytes>, contentType=$contentType, contentDisposition=$contentDisposition)"
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is MediaDownloadDto) return false
