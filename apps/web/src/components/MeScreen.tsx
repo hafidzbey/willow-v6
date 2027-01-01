@@ -79,7 +79,14 @@ export function MeScreen({
               </div>
             </div>
           </div>
-          <QrCode className="h-6 w-6 text-willow-muted" />
+          <button
+            type="button"
+            aria-label="Tautkan QR Willow"
+            onClick={() => setSubView('devices')}
+            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-white text-willow-dark shadow-xs ring-1 ring-willow-border transition hover:bg-willow-light"
+          >
+            <QrCode className="h-5 w-5" />
+          </button>
         </div>
 
         {/* Download Android APK */}

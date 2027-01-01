@@ -489,6 +489,12 @@ export async function uploadAndSendFile(
   scheduleEmit()
 }
 
+export interface DirectoryUser {
+  userId: string
+  displayName?: string
+  avatarUrl?: string
+}
+
 export async function getMatrixDevices(): Promise<MatrixDeviceInfo[]> {
   const session = getSession()
   if (!session) return []
@@ -499,6 +505,81 @@ export async function getMatrixDevices(): Promise<MatrixDeviceInfo[]> {
     displayName: d.display_name || d.device_id,
     lastSeenIp: d.last_seen_ip,
     lastSeenTs: d.last_seen_ts,
+  }))
+}
+
+export async function requestMatrixLoginToken(): Promise<{
+  loginToken: string
+  homeserverUrl: string
+  userId: string
+  expiresInMs: number
+}> {
+  const session = getSession()
+  if (!session) {
+    throw new Error('Sesi berakhir, silakan masuk kembali.')
+  }
+  const client = await ensureClientStarted(session)
+  try {
+    const res = await client.requestLoginToken()
+    const loginToken = (res as any)?.login_token
+    if (!loginToken) {
+      throw new Error('Homeserver tidak mengembalikan token login QR.')
+    }
+    return {
+      loginToken: String(loginToken),
+      homeserverUrl: session.homeserverUrl,
+      userId: session.userId,
+      expiresInMs: Number((res as any)?.expires_in_ms || 300_000),
+    }
+  } catch (err: any) {
+    const status = err?.httpStatus || err?.status
+    const errcode = err?.errcode || err?.data?.errcode
+    if (status === 429 || errcode === 'M_LIMIT_EXCEEDED') {
+      throw new Error('Tunggu 1 menit sebelum menautkan perangkat lain.')
+    }
+    throw new Error(err?.message || 'Homeserver menolak permintaan token login QR.')
+  }
+}
+
+export async function saveWillowProfileMeta(meta: {
+  fullName?: string
+  phone?: string
+  countryIso?: string
+}): Promise<void> {
+  const session = getSession()
+  if (!session) return
+  try {
+    const client = await ensureClientStarted(session)
+    if (meta.fullName?.trim()) {
+      await client.setDisplayName(meta.fullName.trim()).catch(() => {})
+    }
+    await client
+      .setAccountData(
+        WILLOW_MATRIX_EVENTS.PROFILE as any,
+        {
+          fullName: meta.fullName?.trim() || '',
+          phone: meta.phone || '',
+          countryIso: meta.countryIso || '',
+          updatedAt: Date.now(),
+        } as any
+      )
+      .catch(() => {})
+  } catch {
+    // Ignore metadata persistence failures so registration always completes
+  }
+}
+
+export async function searchMatrixUsers(term: string): Promise<DirectoryUser[]> {
+  const q = term.trim()
+  if (!q) return []
+  const session = getSession()
+  if (!session) return []
+  const client = await ensureClientStarted(session)
+  const res = await client.searchUserDirectory({ term: q, limit: 15 })
+  return (res.results || []).map((u) => ({
+    userId: u.user_id,
+    displayName: u.display_name,
+    avatarUrl: resolveMediaUrl(client, u.avatar_url),
   }))
 }
 
@@ -540,6 +621,27 @@ export async function matrixApiCall<T = unknown>(
       },
       password,
       initial_device_display_name: 'Willow v6 Web',
+    })
+    const session: MatrixSession = {
+      homeserverUrl,
+      accessToken: res.access_token,
+      userId: res.user_id,
+      deviceId: res.device_id,
+    }
+    saveSession(session)
+    await ensureClientStarted(session)
+    return shortUser(res.user_id) as T
+  }
+
+  if (op === 'loginWithToken') {
+    const homeserverUrl = String(data.homeserver || getSavedHomeserver()).replace(/\/+$/, '')
+    const token = String(data.token || '').trim()
+    if (!token) throw new Error('Token login QR kosong.')
+    const tempClient = createClient({ baseUrl: homeserverUrl })
+    const res = await tempClient.loginRequest({
+      type: 'm.login.token',
+      token,
+      initial_device_display_name: 'Willow v6 Web (QR)',
     })
     const session: MatrixSession = {
       homeserverUrl,

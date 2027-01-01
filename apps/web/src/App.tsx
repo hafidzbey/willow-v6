@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Briefcase, Compass, MessageCircle, Phone, User } from 'lucide-react'
-import { AuthScreen } from './components/AuthScreen'
+import { AuthScreen, type ProfileMeta } from './components/AuthScreen'
+import { QrApproveModal } from './components/QrApproveModal'
 import { ChatsScreen } from './components/ChatsScreen'
 import { ChatDetailScreen } from './components/ChatDetailScreen'
 import { ExploreScreen } from './components/ExploreScreen'
@@ -20,6 +21,7 @@ import {
 } from './components/Sheets'
 import { apiCall, setUnauthorizedHandler } from './lib/api'
 import {
+  saveWillowProfileMeta,
   sendMatrixTyping,
   subscribeRooms,
   uploadAndSendFile,
@@ -63,6 +65,20 @@ export default function App() {
   const [loadingProposals, setLoadingProposals] = useState(false)
 
   const [modal, setModal] = useState<ModalState | null>(null)
+  const [pendingQrCode, setPendingQrCode] = useState<string | null>(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('qr_login')
+      if (fromUrl?.trim()) {
+        const clean = fromUrl.trim()
+        sessionStorage.setItem('willow_pending_qr', clean)
+        window.history.replaceState({}, '', window.location.pathname)
+        return clean
+      }
+      return sessionStorage.getItem('willow_pending_qr')
+    } catch {
+      return null
+    }
+  })
   const [snack, setSnack] = useState('')
   const snackTimerRef = useRef<number | null>(null)
 
@@ -188,11 +204,29 @@ export default function App() {
     op: 'login' | 'register',
     username: string,
     password: string,
-    homeserver?: string
+    homeserver?: string,
+    profileMeta?: ProfileMeta
   ) => {
     const user = await apiCall<string>(op, { name: username, pass: password, homeserver })
+    if (op === 'register' && profileMeta) {
+      await saveWillowProfileMeta(profileMeta)
+    }
     await enterApp(user)
   }
+
+  const handleAuthenticateToken = async (token: string, homeserver?: string) => {
+    const user = await apiCall<string>('loginWithToken', { token, homeserver })
+    await enterApp(user)
+  }
+
+  const clearPendingQr = useCallback(() => {
+    setPendingQrCode(null)
+    try {
+      sessionStorage.removeItem('willow_pending_qr')
+    } catch {
+      // Ignore storage error
+    }
+  }, [])
 
   const handleLogout = async () => {
     await apiCall('logout', {}, me).catch(() => {})
@@ -414,7 +448,11 @@ export default function App() {
     return (
       <div className="flex h-dvh w-full justify-center bg-[#F4F7F5]">
         <div className="flex h-dvh w-full max-w-[480px] flex-col overflow-hidden bg-white md:my-auto md:h-[min(90dvh,760px)] md:rounded-3xl md:border md:border-willow-border md:shadow-xl">
-          <AuthScreen onAuthenticate={handleAuthenticate} />
+          <AuthScreen
+            pendingQrCode={pendingQrCode}
+            onAuthenticate={handleAuthenticate}
+            onAuthenticateToken={handleAuthenticateToken}
+          />
         </div>
       </div>
     )
@@ -778,6 +816,15 @@ export default function App() {
           initialPrefs={defaultDailyPrefs}
           onClose={() => setModal(null)}
           onSave={handleSaveDaily}
+        />
+      )}
+
+      {pendingQrCode && (
+        <QrApproveModal
+          codeOrId={pendingQrCode}
+          me={me}
+          onClose={clearPendingQr}
+          onApproved={() => toast('Perangkat baru berhasil ditautkan!')}
         />
       )}
 

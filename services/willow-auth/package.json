@@ -1,0 +1,10 @@
+{
+  "name": "willow-v6-auth",
+  "version": "6.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Willow v6 QR login relay (Matrix MSC3882) and worldwide phone OTP verification service",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

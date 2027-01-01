@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
   CheckCircle2,
   CreditCard,
   Laptop,
   Palette,
+  QrCode,
   RefreshCw,
+  ScanLine,
   ShieldCheck,
+  X,
 } from 'lucide-react'
 import { getMatrixDevices } from '../lib/matrixAdapter'
 import type { MatrixDeviceInfo } from '../types'
+import { QrApproveModal } from './QrApproveModal'
 
 export type AccountSubView =
   | null
@@ -27,6 +31,21 @@ interface AccountSubScreensProps {
   onNavigate: (next: AccountSubView) => void
 }
 
+function extractQrCodeOrId(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  try {
+    if (trimmed.includes('://')) {
+      const url = new URL(trimmed)
+      const param = url.searchParams.get('qr_login')
+      if (param) return param.trim()
+    }
+  } catch {
+    // Not a URL; treat as raw pair code or challenge ID
+  }
+  return trimmed
+}
+
 export function AccountSubScreens({
   view,
   me,
@@ -41,25 +60,105 @@ export function AccountSubScreens({
   const [loadingDevices, setLoadingDevices] = useState(false)
   const [devicesError, setDevicesError] = useState('')
 
-  useEffect(() => {
-    if (view !== 'devices') return
-    let active = true
+  // QR Willow device linking state
+  const [manualQrCode, setManualQrCode] = useState('')
+  const [approveCode, setApproveCode] = useState<string | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [scanError, setScanError] = useState('')
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const scanTimerRef = useRef<number | null>(null)
+
+  const stopCameraScan = useCallback(() => {
+    if (scanTimerRef.current !== null) {
+      window.clearInterval(scanTimerRef.current)
+      scanTimerRef.current = null
+    }
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) track.stop()
+      streamRef.current = null
+    }
+    setScanning(false)
+  }, [])
+
+  const loadDevices = useCallback(() => {
     setLoadingDevices(true)
     setDevicesError('')
     getMatrixDevices()
-      .then((list) => {
-        if (active) setDevices(list)
-      })
-      .catch((err: any) => {
-        if (active) setDevicesError(err?.message || 'Gagal memuat daftar perangkat')
-      })
-      .finally(() => {
-        if (active) setLoadingDevices(false)
-      })
-    return () => {
-      active = false
+      .then((list) => setDevices(list))
+      .catch((err: any) =>
+        setDevicesError(err?.message || 'Gagal memuat daftar perangkat')
+      )
+      .finally(() => setLoadingDevices(false))
+  }, [])
+
+  useEffect(() => {
+    if (view !== 'devices') {
+      stopCameraScan()
+      return
     }
-  }, [view])
+    loadDevices()
+    return () => {
+      stopCameraScan()
+    }
+  }, [view, loadDevices, stopCameraScan])
+
+  const startCameraScan = async () => {
+    setScanError('')
+    const BarcodeDetectorCtor = (window as any).BarcodeDetector
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScanError('Kamera tidak tersedia di browser ini. Gunakan input kode tautan 6 karakter.')
+      return
+    }
+    if (!BarcodeDetectorCtor) {
+      setScanError(
+        'Browser ini belum mendukung pemindai QR otomatis. Pindai dengan kamera HP atau masukkan kode tautan 6 karakter di bawah.'
+      )
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+      })
+      streamRef.current = stream
+      setScanning(true)
+      window.setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+          void videoRef.current.play().catch(() => {})
+        }
+      }, 50)
+      const detector = new BarcodeDetectorCtor({ formats: ['qr_code'] })
+      scanTimerRef.current = window.setInterval(() => {
+        const video = videoRef.current
+        if (!video || video.readyState < 2) return
+        void detector
+          .detect(video)
+          .then((codes: Array<{ rawValue?: string }>) => {
+            const raw = codes?.[0]?.rawValue
+            if (raw) {
+              const extracted = extractQrCodeOrId(raw)
+              if (extracted) {
+                stopCameraScan()
+                setApproveCode(extracted)
+              }
+            }
+          })
+          .catch(() => {})
+      }, 450)
+    } catch {
+      stopCameraScan()
+      setScanError('Izin kamera ditolak atau tidak tersedia. Masukkan kode tautan 6 karakter.')
+    }
+  }
+
+  const handleManualQrSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    const extracted = extractQrCodeOrId(manualQrCode)
+    if (!extracted) return
+    setScanError('')
+    setApproveCode(extracted)
+  }
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-white">
@@ -243,7 +342,91 @@ export function AccountSubScreens({
         )}
 
         {view === 'devices' && (
-          <div className="space-y-3">
+          <div className="space-y-3.5">
+            <div className="rounded-2xl border border-willow-primary/30 bg-willow-light/55 p-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-willow-primary text-white">
+                  <QrCode className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="text-[14.5px] font-bold text-willow-wordmark">
+                    Tautkan Perangkat dengan QR Willow
+                  </p>
+                  <p className="text-[11.5px] text-willow-dark">
+                    Masuk di browser/laptop lain tanpa mengetik kata sandi
+                  </p>
+                </div>
+              </div>
+
+              {scanning ? (
+                <div className="mt-3 space-y-2">
+                  <div className="relative overflow-hidden rounded-2xl bg-black">
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      className="aspect-video w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={stopCameraScan}
+                      aria-label="Hentikan kamera"
+                      className="absolute right-2 top-2 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <p className="text-center text-[11.5px] text-willow-dark">
+                    Arahkan kamera ke kode QR Willow di layar perangkat baru.
+                  </p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void startCameraScan()}
+                  className="mt-3 flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-willow-dark py-2.5 text-[13px] font-semibold text-white transition hover:brightness-105"
+                >
+                  <ScanLine className="h-4 w-4" />
+                  <span>Pindai Kamera QR</span>
+                </button>
+              )}
+
+              <form onSubmit={handleManualQrSubmit} className="mt-3 flex gap-2">
+                <input
+                  value={manualQrCode}
+                  onChange={(e) => setManualQrCode(e.target.value)}
+                  placeholder="Kode 6 karakter (ABC-123) atau link QR"
+                  className="min-w-0 flex-1 rounded-full border border-willow-border bg-white px-3.5 py-2 text-[13px] text-willow-ink outline-none focus:border-willow-primary"
+                />
+                <button
+                  type="submit"
+                  className="shrink-0 cursor-pointer rounded-full bg-willow-primary px-4 py-2 text-[12.5px] font-semibold text-white hover:brightness-95"
+                >
+                  Tautkan
+                </button>
+              </form>
+
+              {scanError && (
+                <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900">
+                  {scanError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <p className="text-[12px] font-bold uppercase tracking-wider text-willow-muted">
+                Perangkat Aktif (Synapse)
+              </p>
+              <button
+                type="button"
+                onClick={loadDevices}
+                className="inline-flex cursor-pointer items-center gap-1 text-[12px] font-semibold text-willow-dark"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Muat ulang</span>
+              </button>
+            </div>
+
             {loadingDevices && (
               <p className="py-6 text-center text-[13px] text-willow-muted">
                 Memuat perangkat aktif dari Synapse…
@@ -302,6 +485,21 @@ export function AccountSubScreens({
           </div>
         )}
       </div>
+
+      {approveCode && (
+        <QrApproveModal
+          codeOrId={approveCode}
+          me={me}
+          onClose={() => {
+            setApproveCode(null)
+            setManualQrCode('')
+          }}
+          onApproved={() => {
+            setManualQrCode('')
+            loadDevices()
+          }}
+        />
+      )}
     </div>
   )
 }

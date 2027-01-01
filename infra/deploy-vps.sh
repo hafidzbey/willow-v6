@@ -38,6 +38,10 @@ enable_registration_without_verification: true
 report_stats: false
 signing_key_path: \"/data/${DOMAIN}.signing.key\"
 media_store_path: \"/data/media_store\"
+login_via_existing_session:
+  enabled: true
+  require_ui_auth: false
+  token_timeout: 5m
 experimental_features:
   msc3266_enabled: true
   msc4140_enabled: true
