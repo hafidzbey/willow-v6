@@ -278,11 +278,15 @@ export class AuthzService {
     const isMember = group.conversation.members.some((m) => m.userId === actor.userId)
     if (!isMember) return { allowed: false, reason: 'not a member of this group' }
 
+    const participantIds = group.conversation.members.map((m) => m.userId)
     const role = resolveGroupRole({
       userId: actor.userId,
       createdById: group.createdById,
+      participantIds,
       rows: group.members.map((m) => ({ userId: m.userId, role: m.role as GroupRole })),
     })
+
+    if (!role) return { allowed: false, reason: 'not a member of this group' }
 
     return groupAllows(role, action)
       ? { allowed: true, scope: 'group', role }

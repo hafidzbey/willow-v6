@@ -3,7 +3,7 @@ import type { Prisma } from '@willow/database'
 import { PrismaService } from '../prisma/prisma.service'
 import { OutboxService } from '../outbox/outbox.service'
 import { AuthzService, type Actor } from '../authz/authz.service'
-import { resolveGroupRole, type GroupRole, type GroupRoleRow } from '../authz/actions'
+import { canManageMember, resolveGroupRole, type GroupRole, type GroupRoleRow } from '../authz/actions'
 import { Errors } from '../common/errors'
 import { toPublicUser } from '../users/user.mapper'
 import { resolveVisibility } from '../users/visibility'
@@ -155,6 +155,12 @@ export class GroupsService {
         const group = m.conversation.group
         if (!group) throw Errors.notFound('That group')
 
+        const myRole = roleOf(actor.userId, {
+          ...group,
+          participantIds: [actor.userId],
+        })
+        if (!myRole) throw Errors.notFound('That group')
+
         return {
           id: group.id,
           conversationId: m.conversation.id,
@@ -162,7 +168,7 @@ export class GroupsService {
           description: group.description,
           photoUrl: group.photoUrl,
           memberCount: m.conversation._count.members,
-          myRole: roleOf(actor.userId, group),
+          myRole,
           lastSeq: m.conversation.lastSeq,
           lastReadSeq: m.lastReadSeq,
           unread: Math.max(0, m.conversation.lastSeq - m.lastReadSeq),
@@ -230,10 +236,14 @@ export class GroupsService {
       role: m.role as GroupRole,
     }))
 
-    const contactIds = await this.contactIdsAmong(
-      actor.userId,
-      group.conversation.members.map((m) => m.userId),
-    )
+    const participantIds = group.conversation.members.map((m) => m.userId)
+    const contactIds = await this.contactIdsAmong(actor.userId, participantIds)
+    const myRole = roleOf(actor.userId, {
+      createdById: group.createdById,
+      participantIds,
+      members: roleRows,
+    })
+    if (!myRole) throw Errors.notFound('That group')
 
     return {
       id: group.id,
@@ -242,12 +252,16 @@ export class GroupsService {
       description: group.description,
       photoUrl: group.photoUrl,
       createdById: group.createdById,
-      myRole: roleOf(actor.userId, { createdById: group.createdById, members: roleRows }),
+      myRole,
       createdAt: group.createdAt.toISOString(),
       updatedAt: group.updatedAt.toISOString(),
       memberCount: group.conversation.members.length,
       members: group.conversation.members.map((m) => ({
-        role: roleOf(m.userId, { createdById: group.createdById, members: roleRows }),
+        role: roleOf(m.userId, {
+          createdById: group.createdById,
+          participantIds,
+          members: roleRows,
+        })!,
         joinedAt: m.joinedAt.toISOString(),
         user: toPublicUser(m.user, {
           canSeeLastSeen: resolveVisibility(
@@ -331,9 +345,11 @@ export class GroupsService {
 
     if (!group) throw Errors.notFound('That group')
 
-    const others = group.conversation.members.filter((m) => m.userId !== actor.userId)
-    const role = roleOf(actor.userId, group)
+    const participantIds = group.conversation.members.map((m) => m.userId)
+    const others = participantIds.filter((id) => id !== actor.userId)
+    const role = roleOf(actor.userId, { ...group, participantIds })
 
+    if (!role) throw Errors.notFound('That membership')
     if (role === 'OWNER' && others.length > 0) throw Errors.ownerMustTransfer()
     if (role === 'OWNER' && others.length === 0) return this.destroy(actor, groupId)
 
@@ -480,7 +496,10 @@ export class GroupsService {
   async removeMember(actor: Actor, groupId: string, subjectUserId: string): Promise<void> {
     if (subjectUserId === actor.userId) return this.leave(actor, groupId)
 
-    await this.authz.require(actor, 'group.member.remove', { kind: 'group', groupId })
+    const actorDecision = await this.authz.require(actor, 'group.member.remove', {
+      kind: 'group',
+      groupId,
+    })
 
     const group = await this.prisma.group.findFirst({
       where: { id: groupId, deletedAt: null, conversation: { deletedAt: null } },
@@ -489,12 +508,19 @@ export class GroupsService {
         conversationId: true,
         createdById: true,
         members: { select: { userId: true, role: true } },
+        conversation: { select: { members: { where: { leftAt: null }, select: { userId: true } } } },
       },
     })
 
     if (!group) throw Errors.notFound('That group')
 
-    if (roleOf(subjectUserId, group) === 'OWNER') throw Errors.groupMemberIsOwner()
+    const participantIds = group.conversation.members.map((m) => m.userId)
+    const targetRole = roleOf(subjectUserId, { ...group, participantIds })
+    if (!targetRole) throw Errors.notFound('That member')
+    if (targetRole === 'OWNER') throw Errors.groupMemberIsOwner()
+    if (!canManageMember(actorDecision.role as GroupRole, targetRole)) {
+      throw Errors.actionNotAvailable('group.member.remove')
+    }
 
     await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.conversationMember.updateMany({
@@ -546,7 +572,10 @@ export class GroupsService {
    * transaction, so the group never has two owners and never has none.
    */
   async changeRole(actor: Actor, groupId: string, subjectUserId: string, role: GroupRole) {
-    await this.authz.require(actor, 'group.member.changeRole', { kind: 'group', groupId })
+    const actorDecision = await this.authz.require(actor, 'group.member.changeRole', {
+      kind: 'group',
+      groupId,
+    })
 
     if (subjectUserId === actor.userId && role !== 'OWNER') throw Errors.ownerMustTransfer()
 
@@ -564,7 +593,11 @@ export class GroupsService {
     if (!group) throw Errors.notFound('That group')
 
     const active = group.conversation.members.map((m) => m.userId)
-    if (!active.includes(subjectUserId)) throw Errors.notFound('That member')
+    const targetRole = roleOf(subjectUserId, { ...group, participantIds: active })
+    if (!targetRole) throw Errors.notFound('That member')
+    if (!canManageMember(actorDecision.role as GroupRole, targetRole, role)) {
+      throw Errors.actionNotAvailable('group.member.changeRole')
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await this.materialiseRoles(tx, group, active)
@@ -707,9 +740,18 @@ export class GroupsService {
 
 function roleOf(
   userId: string,
-  group: { createdById: string; members: readonly GroupRoleRow[] },
-): GroupRole {
-  return resolveGroupRole({ userId, createdById: group.createdById, rows: group.members })
+  group: {
+    createdById: string
+    participantIds: readonly string[]
+    members: readonly GroupRoleRow[]
+  },
+): GroupRole | null {
+  return resolveGroupRole({
+    userId,
+    createdById: group.createdById,
+    participantIds: group.participantIds,
+    rows: group.members,
+  })
 }
 
 /**

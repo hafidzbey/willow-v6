@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common'
 import { Prisma } from '@willow/database'
 import { PrismaService } from '../prisma/prisma.service'
 import { AuthzService, type Actor } from '../authz/authz.service'
+import { canManageMember, type OrganizationRole } from '../authz/actions'
 import { Errors } from '../common/errors'
 
 @Injectable()
@@ -217,7 +218,7 @@ export class OrganizationsService {
    * ownership, change billing, or be deleted (§13.5).
    */
   async removeMember(actor: Actor, organizationId: string, userId: string) {
-    await this.authz.require(actor, 'organization.member.remove', {
+    const decision = await this.authz.require(actor, 'organization.member.remove', {
       kind: 'organization',
       organizationId,
     })
@@ -228,6 +229,10 @@ export class OrganizationsService {
     })
 
     if (!member || member.removedAt !== null) throw Errors.notFound('That member')
+
+    if (!canManageMember(decision.role as OrganizationRole, member.role as OrganizationRole)) {
+      throw Errors.actionNotAvailable('organization.member.remove')
+    }
 
     if (member.role === 'OWNER') {
       const owners = await this.prisma.organizationMember.count({

@@ -224,7 +224,34 @@ export interface GroupRoleRow {
 }
 
 /**
+ * Strict role hierarchy shared by group and organization member-management checks.
+ *
+ * Used *in addition to* the grant matrix above whenever an action targets another member, so a
+ * delegate (`ADMIN`) can never remove a peer or superior or promote anyone to `OWNER`.
+ */
+const RANK = { MEMBER: 0, ADMIN: 1, OWNER: 2 } as const
+
+export function canManageMember(
+  actor: keyof typeof RANK,
+  target: keyof typeof RANK,
+  newRole?: keyof typeof RANK,
+): boolean {
+  const actorRank = RANK[actor]
+  const targetRank = RANK[target]
+  if (actorRank === undefined || targetRank === undefined) return false
+  if (actor === 'OWNER') return newRole === undefined || RANK[newRole] !== undefined
+  return (
+    targetRank < actorRank &&
+    (newRole === undefined || (RANK[newRole] !== undefined && RANK[newRole] <= actorRank))
+  )
+}
+
+/**
  * The role a person holds in a group, and the single place that rule is written.
+ *
+ * Membership in the underlying conversation (`participantIds`) is checked first: a non-member
+ * returns `null` even in legacy rooms with no `group_members` rows and even if they are
+ * `createdById`.
  *
  * A row in `group_members` is authoritative when it exists. It may not exist in one case: rooms
  * created by `POST /conversations` before group roles were written at creation, where the `Group`
@@ -237,26 +264,27 @@ export interface GroupRoleRow {
 export function resolveGroupRole(input: {
   userId: string
   createdById: string
+  participantIds: readonly string[]
   rows: readonly GroupRoleRow[]
-}): GroupRole {
+}): GroupRole | null {
+  if (!input.participantIds.includes(input.userId)) return null
   const row = input.rows.find((r) => r.userId === input.userId)
   if (row) return row.role
-  if (input.rows.length === 0) return input.userId === input.createdById ? 'OWNER' : 'MEMBER'
-  return 'MEMBER'
+  return input.rows.length === 0 && input.userId === input.createdById ? 'OWNER' : 'MEMBER'
 }
 
-export function groupAllows(role: GroupRole, action: Action): boolean {
-  return GROUP_GRANTS[role].includes(action)
+export function groupAllows(role: GroupRole | null, action: Action): boolean {
+  return role !== null && (GROUP_GRANTS[role]?.includes(action) ?? false)
 }
 
 export function organizationAllows(role: OrganizationRole, action: Action): boolean {
-  return ORGANIZATION_GRANTS[role].includes(action)
+  return ORGANIZATION_GRANTS[role]?.includes(action) ?? false
 }
 
 export function workspaceAllows(role: WorkspaceRole, action: Action): boolean {
-  return WORKSPACE_GRANTS[role].includes(action)
+  return WORKSPACE_GRANTS[role]?.includes(action) ?? false
 }
 
 export function platformAllows(role: PlatformRole, action: Action): boolean {
-  return PLATFORM_GRANTS[role].includes(action)
+  return PLATFORM_GRANTS[role]?.includes(action) ?? false
 }
