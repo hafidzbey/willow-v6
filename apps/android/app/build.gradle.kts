@@ -11,12 +11,12 @@ val willowApiBaseUrlProp = providers.gradleProperty("willow.apiBaseUrl").orNull
 val willowWsUrlProp = providers.gradleProperty("willow.wsUrl").orNull
 val willowUseLocalApi = providers.gradleProperty("willow.useLocalApi").orNull.toBoolean()
 
-val defaultWillowApiBaseUrl = willowApiBaseUrlProp ?: "https://willow-api.onrender.com/v1"
-val defaultWillowWsUrl = willowWsUrlProp ?: "wss://willow-api.onrender.com"
+val defaultWillowApiBaseUrl = willowApiBaseUrlProp ?: "https://web.willowchat.biz.id/_matrix/client/v3"
+val defaultWillowWsUrl = willowWsUrlProp ?: "wss://web.willowchat.biz.id"
 val debugWillowApiBaseUrl = willowApiBaseUrlProp
-    ?: if (willowUseLocalApi) "http://10.0.2.2:4000/v1" else defaultWillowApiBaseUrl
+    ?: if (willowUseLocalApi) "http://10.0.2.2:8008/_matrix/client/v3" else defaultWillowApiBaseUrl
 val debugWillowWsUrl = willowWsUrlProp
-    ?: if (willowUseLocalApi) "ws://10.0.2.2:4001" else defaultWillowWsUrl
+    ?: if (willowUseLocalApi) "ws://10.0.2.2:8008" else defaultWillowWsUrl
 
 fun String.asBuildConfigString(): String = "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
@@ -25,16 +25,17 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aistudio.willow.kxmpzq"
+        applicationId = "com.willow.app.v6"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "6.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "WILLOW_API_BASE_URL", defaultWillowApiBaseUrl.asBuildConfigString())
         buildConfigField("String", "WILLOW_WS_URL", defaultWillowWsUrl.asBuildConfigString())
+        buildConfigField("String", "STREAM_APP_ID", "\"1741762\"")
     }
 
     val customDebugKeystore = file("${rootDir}/debug.keystore")
