@@ -114,7 +114,9 @@ export class RealtimeGateway implements OnModuleInit, OnModuleDestroy {
     })
 
     this.server.on('connection', (socket, request) => {
-      this.detach('socket setup', () => this.onConnection(socket, request.url ?? ''))
+      this.detach('socket setup', () =>
+        this.onConnection(socket, request.url ?? '', request.headers.authorization),
+      )
     })
 
     // Announced when the bind has actually succeeded, not when it has been attempted. The line used
@@ -158,7 +160,11 @@ export class RealtimeGateway implements OnModuleInit, OnModuleDestroy {
     })
   }
 
-  private async onConnection(socket: WebSocket, url: string): Promise<void> {
+  private async onConnection(
+    socket: WebSocket,
+    url: string,
+    authorizationHeader?: string,
+  ): Promise<void> {
     // Attached first — before the token check, before any await, before anything else.
     //
     // `ws` emits `error` on the WebSocket when the protocol receiver rejects a frame: invalid UTF-8
@@ -175,7 +181,9 @@ export class RealtimeGateway implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Realtime socket closed after a rejected frame: ${error.message}`)
     })
 
-    const token = new URLSearchParams(url.split('?')[1] ?? '').get('token')
+    const bearerMatch = authorizationHeader?.match(/^Bearer\s+(.+)$/i)
+    const token =
+      bearerMatch?.[1]?.trim() || new URLSearchParams(url.split('?')[1] ?? '').get('token')
 
     if (!token) {
       socket.close(4401, 'token required')

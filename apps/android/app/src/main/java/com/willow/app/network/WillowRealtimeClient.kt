@@ -99,11 +99,11 @@ sealed interface WillowRealtimeEvent {
 /**
  * OkHttp WebSocket client for the Willow Realtime Gateway.
  *
- * Connects to `${wsUrl}?token=<accessToken>`, manages `conversation.subscribe` /
- * `conversation.unsubscribe`, handles `message.created`, `message.updated`, `message.deleted`,
- * `conversation.subscription_refused` (keeping socket & session open), and
- * `security.session_revoked` (close code `4401` halts reconnect immediately), with exponential
- * backoff on transient network disconnects.
+ * Connects to `${wsUrl}` with an `Authorization: Bearer <accessToken>` upgrade header, manages
+ * `conversation.subscribe` / `conversation.unsubscribe`, handles `message.created`,
+ * `message.updated`, `message.deleted`, `conversation.subscription_refused` (keeping socket &
+ * session open), and `security.session_revoked` (close code `4401` halts reconnect immediately),
+ * with exponential backoff on transient network disconnects.
  */
 class WillowRealtimeClient(
     private val wsUrl: String = BuildConfig.WILLOW_WS_URL,
@@ -194,7 +194,8 @@ class WillowRealtimeClient(
 
         _connectionState.value = RealtimeConnectionState.CONNECTING
         val request = Request.Builder()
-            .url(buildAuthenticatedWsUrl(wsUrl, token))
+            .url(normalizeWsUrl(wsUrl))
+            .header("Authorization", "Bearer $token")
             .build()
 
         val socket = httpClient.newWebSocket(request, SocketListener())
@@ -457,7 +458,7 @@ class WillowRealtimeClient(
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .build()
 
-        internal fun buildAuthenticatedWsUrl(rawWsUrl: String, accessToken: String): String {
+        internal fun normalizeWsUrl(rawWsUrl: String): String {
             val trimmed = rawWsUrl.trim()
             val (httpScheme, wsScheme) = when {
                 trimmed.startsWith("wss://", ignoreCase = true) -> "https://" to "wss://"
@@ -473,7 +474,7 @@ class WillowRealtimeClient(
                 .removePrefix("http://")
             val httpUrl = (httpScheme + withoutScheme).toHttpUrl()
                 .newBuilder()
-                .setQueryParameter("token", accessToken)
+                .removeAllQueryParameters("token")
                 .build()
                 .toString()
             return wsScheme + httpUrl.removePrefix(httpScheme)

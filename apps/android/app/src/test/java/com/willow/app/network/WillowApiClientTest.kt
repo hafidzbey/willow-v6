@@ -1,6 +1,7 @@
 package com.willow.app.network
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -35,26 +36,34 @@ import java.util.concurrent.atomic.AtomicInteger
 class WillowApiClientTest {
     private lateinit var server: MockWebServer
     private lateinit var tokenStore: InMemoryAuthTokenStore
+    private lateinit var apiHttpClient: OkHttpClient
     private lateinit var apiClient: WillowApiClient
+
+    private fun shutdownHttpClient(client: OkHttpClient) {
+        client.dispatcher.executorService.shutdown()
+        client.connectionPool.evictAll()
+    }
 
     @Before
     fun setUp() {
         server = MockWebServer()
         server.start()
         tokenStore = InMemoryAuthTokenStore(installationId = "11111111-1111-4111-8111-111111111111")
+        apiHttpClient = OkHttpClient.Builder().build()
         apiClient = WillowApiClient(
             baseUrl = server.url("/v1").toString(),
             tokenStore = tokenStore,
-            httpClient = OkHttpClient.Builder().build(),
+            httpClient = apiHttpClient,
         )
     }
 
     @After
     fun tearDown() {
+        shutdownHttpClient(apiHttpClient)
         server.shutdown()
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun otpRequestAndVerifyFlowPersistsTokensAndSendsCorrelationId() = runBlocking {
         server.enqueue(
             MockResponse()
@@ -64,7 +73,7 @@ class WillowApiClientTest {
                     """
                     {
                       "otpToken": "otp-tok-123",
-                      "expiresAt": "2026-12-26T10:20:00.000Z",
+                      "expiresAt": "$FUTURE_OTP_EXPIRY",
                       "devCode": "123456"
                     }
                     """.trimIndent()
@@ -79,8 +88,8 @@ class WillowApiClientTest {
                     {
                       "accessToken": "access-initial",
                       "refreshToken": "refresh-initial",
-                      "accessTokenExpiresAt": "2026-12-26T10:35:00.000Z",
-                      "refreshTokenExpiresAt": "2027-01-25T10:20:00.000Z",
+                      "accessTokenExpiresAt": "$FUTURE_ACCESS_EXPIRY",
+                      "refreshTokenExpiresAt": "$FUTURE_REFRESH_EXPIRY",
                       "isNewUser": true,
                       "user": {
                         "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -114,8 +123,9 @@ class WillowApiClientTest {
         assertEquals("access-initial", tokenStore.getAccessToken())
         assertEquals("refresh-initial", tokenStore.getRefreshToken())
 
-        val req1 = server.takeRequest()
-        assertEquals("POST", req1.method)
+        val req1 = server.takeRequest(5, TimeUnit.SECONDS)
+        assertNotNull(req1)
+        assertEquals("POST", req1!!.method)
         assertEquals("/v1/auth/otp/request", req1.path)
         assertFalse(req1.getHeader(WillowApiClient.HEADER_CORRELATION_ID).isNullOrBlank())
         assertNull(req1.getHeader("Authorization"))
@@ -123,8 +133,9 @@ class WillowApiClientTest {
         assertEquals("081234567890", req1Json.getString("phone"))
         assertEquals("ID", req1Json.getString("country"))
 
-        val req2 = server.takeRequest()
-        assertEquals("POST", req2.method)
+        val req2 = server.takeRequest(5, TimeUnit.SECONDS)
+        assertNotNull(req2)
+        assertEquals("POST", req2!!.method)
         assertEquals("/v1/auth/otp/verify", req2.path)
         assertFalse(req2.getHeader(WillowApiClient.HEADER_CORRELATION_ID).isNullOrBlank())
         val req2Json = JSONObject(req2.body.readUtf8())
@@ -133,17 +144,19 @@ class WillowApiClientTest {
         assertEquals("11111111-1111-4111-8111-111111111111", req2Json.getJSONObject("device").getString("installationId"))
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun singleFlight401RefreshRotationExecutesRefreshOnceForConcurrentRequests() = runBlocking {
         tokenStore.saveTokens(
             AuthTokens(
                 accessToken = "expired-access-token",
                 refreshToken = "refresh-v1",
-                accessTokenExpiresAt = "2026-12-26T10:00:00.000Z",
-                refreshTokenExpiresAt = "2027-01-25T10:00:00.000Z",
+                accessTokenExpiresAt = PAST_ACCESS_EXPIRY,
+                refreshTokenExpiresAt = FUTURE_REFRESH_EXPIRY,
             )
         )
 
+        val bothExpired = CountDownLatch(2)
+        val refreshTokensSent = CopyOnWriteArrayList<String>()
         val refreshCalls = AtomicInteger(0)
         val meCalls = AtomicInteger(0)
 
@@ -152,8 +165,7 @@ class WillowApiClientTest {
                 return when (request.path) {
                     "/v1/auth/refresh" -> {
                         val callNum = refreshCalls.incrementAndGet()
-                        val body = JSONObject(request.body.readUtf8())
-                        assertEquals("refresh-v1", body.getString("refreshToken"))
+                        refreshTokensSent.add(JSONObject(request.body.readUtf8()).getString("refreshToken"))
                         // Small delay so the second concurrent coroutine awaits the same mutex lock.
                         Thread.sleep(60)
                         MockResponse()
@@ -163,8 +175,8 @@ class WillowApiClientTest {
                                 {
                                   "accessToken": "fresh-access-token-$callNum",
                                   "refreshToken": "refresh-v2-$callNum",
-                                  "accessTokenExpiresAt": "2026-12-26T11:00:00.000Z",
-                                  "refreshTokenExpiresAt": "2027-01-25T11:00:00.000Z"
+                                  "accessTokenExpiresAt": "$FUTURE_ACCESS_EXPIRY",
+                                  "refreshTokenExpiresAt": "$FUTURE_REFRESH_EXPIRY"
                                 }
                                 """.trimIndent()
                             )
@@ -193,6 +205,9 @@ class WillowApiClientTest {
                                     """.trimIndent()
                                 )
                         } else {
+                            // Hold both initial requests until both have arrived and received 401 together.
+                            bothExpired.countDown()
+                            bothExpired.await(2, TimeUnit.SECONDS)
                             MockResponse()
                                 .setResponseCode(401)
                                 .setBody("""{"error":{"code":"UNAUTHENTICATED","message":"Access token expired"}}""")
@@ -212,20 +227,22 @@ class WillowApiClientTest {
         assertEquals(2, results.size)
         assertEquals("Nadia", results[0].displayName)
         assertEquals("Nadia", results[1].displayName)
+        assertEquals("Both initial requests must collide on 401", 0L, bothExpired.count)
         assertEquals("Single-flight refresh must only hit /auth/refresh once", 1, refreshCalls.get())
+        assertEquals(listOf("refresh-v1"), refreshTokensSent.toList())
         assertEquals("fresh-access-token-1", tokenStore.getAccessToken())
         assertEquals("refresh-v2-1", tokenStore.getRefreshToken())
-        assertTrue(meCalls.get() >= 3)
+        assertEquals("Expected 2x 401 + 2x retry", 4, meCalls.get())
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun getConversationByIdParsesParticipantsLastMessageAndCallerCursor() = runBlocking {
         tokenStore.saveTokens(
             AuthTokens(
                 accessToken = "live-token",
                 refreshToken = "live-refresh",
-                accessTokenExpiresAt = "2026-12-26T11:00:00.000Z",
-                refreshTokenExpiresAt = "2027-01-25T11:00:00.000Z",
+                accessTokenExpiresAt = FUTURE_ACCESS_EXPIRY,
+                refreshTokenExpiresAt = FUTURE_REFRESH_EXPIRY,
             )
         )
 
@@ -283,21 +300,22 @@ class WillowApiClientTest {
         assertEquals(40, detail.callerCursor?.lastReadSeq)
         assertEquals(2, detail.callerCursor?.unread)
 
-        val req = server.takeRequest()
-        assertEquals("GET", req.method)
+        val req = server.takeRequest(5, TimeUnit.SECONDS)
+        assertNotNull(req)
+        assertEquals("GET", req!!.method)
         assertEquals("/v1/conversations/$convId", req.path)
         assertEquals("Bearer live-token", req.getHeader("Authorization"))
         assertFalse(req.getHeader(WillowApiClient.HEADER_CORRELATION_ID).isNullOrBlank())
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun markAllNotificationsReadPostsToExpectedEndpointAndReturnsCount() = runBlocking {
         tokenStore.saveTokens(
             AuthTokens(
                 accessToken = "notif-token",
                 refreshToken = "notif-refresh",
-                accessTokenExpiresAt = "2026-12-26T11:00:00.000Z",
-                refreshTokenExpiresAt = "2027-01-25T11:00:00.000Z",
+                accessTokenExpiresAt = FUTURE_ACCESS_EXPIRY,
+                refreshTokenExpiresAt = FUTURE_REFRESH_EXPIRY,
             )
         )
 
@@ -310,14 +328,15 @@ class WillowApiClientTest {
         val result = apiClient.markAllNotificationsRead()
         assertEquals(7, result.updatedCount)
 
-        val req = server.takeRequest()
-        assertEquals("POST", req.method)
+        val req = server.takeRequest(5, TimeUnit.SECONDS)
+        assertNotNull(req)
+        assertEquals("POST", req!!.method)
         assertEquals("/v1/notifications/mark-all-read", req.path)
         assertEquals("Bearer notif-token", req.getHeader("Authorization"))
         assertFalse(req.getHeader(WillowApiClient.HEADER_CORRELATION_ID).isNullOrBlank())
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun realtimeSubscriptionRefusedKeepsSocketAndSessionOpen() = runBlocking {
         val serverSocketRef = CopyOnWriteArrayList<WebSocket>()
         val receivedClientFrames = CopyOnWriteArrayList<String>()
@@ -393,7 +412,7 @@ class WillowApiClientTest {
             onSessionRevoked = { revokedReasons.add(it) },
         )
 
-        val collectorJob = testScope.launch {
+        val collectorJob = testScope.launch(start = CoroutineStart.UNDISPATCHED) {
             realtimeClient.events.collect { receivedEvents.add(it) }
         }
 
@@ -431,18 +450,18 @@ class WillowApiClientTest {
 
             val handshake = server.takeRequest(5, TimeUnit.SECONDS)
             assertNotNull(handshake)
-            assertEquals("valid-ws-token", handshake?.requestUrl?.queryParameter("token"))
+            assertEquals("Bearer valid-ws-token", handshake?.getHeader("Authorization"))
+            assertNull("Access token must not be sent in WS query string", handshake?.requestUrl?.queryParameter("token"))
         } finally {
             collectorJob.cancel()
             realtimeClient.disconnect()
             serverSocketRef.forEach { it.close(1000, "test done") }
-            wsHttpClient.dispatcher.executorService.shutdown()
-            wsHttpClient.connectionPool.evictAll()
+            shutdownHttpClient(wsHttpClient)
             testScope.cancel()
         }
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun realtimeSessionRevokedAndClose4401StopsReconnect() = runBlocking {
         val upgradeAttempts = AtomicInteger(0)
 
@@ -475,19 +494,20 @@ class WillowApiClientTest {
         val revokedReasons = CopyOnWriteArrayList<String>()
         val receivedEvents = CopyOnWriteArrayList<WillowRealtimeEvent>()
         val testScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val wsHttpClient = OkHttpClient.Builder().build()
 
         val wsUrl = server.url("/").toString().replaceFirst("http://", "ws://")
         val realtimeClient = WillowRealtimeClient(
             wsUrl = wsUrl,
             tokenProvider = { "revoked-ws-token" },
-            httpClient = OkHttpClient.Builder().build(),
+            httpClient = wsHttpClient,
             scope = testScope,
             initialBackoffMs = 30L,
             maxBackoffMs = 100L,
             onSessionRevoked = { revokedReasons.add(it) },
         )
 
-        val collectorJob = testScope.launch {
+        val collectorJob = testScope.launch(start = CoroutineStart.UNDISPATCHED) {
             realtimeClient.events.collect { receivedEvents.add(it) }
         }
 
@@ -513,85 +533,159 @@ class WillowApiClientTest {
         } finally {
             collectorJob.cancel()
             realtimeClient.disconnect()
+            shutdownHttpClient(wsHttpClient)
             testScope.cancel()
         }
     }
 
-    @Test
+    @Test(timeout = 10_000)
+    fun realtimeClose4401AloneStopsReconnectAndRevokesSession() = runBlocking {
+        val upgradeAttempts = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                upgradeAttempts.incrementAndGet()
+                return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        // Close with 4401 ONLY — no security.session_revoked event frame.
+                        webSocket.close(WillowRealtimeClient.SESSION_REVOKED_CLOSE_CODE, "session is not active")
+                    }
+                })
+            }
+        }
+
+        val revokedReasons = CopyOnWriteArrayList<String>()
+        val receivedEvents = CopyOnWriteArrayList<WillowRealtimeEvent>()
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val wsHttpClient = OkHttpClient.Builder().build()
+
+        val wsUrl = server.url("/").toString().replaceFirst("http://", "ws://")
+        val realtimeClient = WillowRealtimeClient(
+            wsUrl = wsUrl,
+            tokenProvider = { "revoked-ws-token" },
+            httpClient = wsHttpClient,
+            scope = testScope,
+            initialBackoffMs = 30L,
+            maxBackoffMs = 100L,
+            onSessionRevoked = { revokedReasons.add(it) },
+        )
+
+        val collectorJob = testScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            realtimeClient.events.collect { receivedEvents.add(it) }
+        }
+
+        try {
+            realtimeClient.connect()
+
+            withTimeout(5_000L) {
+                realtimeClient.connectionState.first { it == RealtimeConnectionState.SESSION_REVOKED }
+            }
+
+            kotlinx.coroutines.delay(250)
+
+            assertEquals(RealtimeConnectionState.SESSION_REVOKED, realtimeClient.connectionState.value)
+            assertEquals("Close 4401 alone must prevent reconnects", 1, upgradeAttempts.get())
+            assertEquals("onSessionRevoked callback should fire exactly once", 1, revokedReasons.size)
+            assertEquals("session is not active", revokedReasons.first())
+            assertTrue(receivedEvents.filterIsInstance<WillowRealtimeEvent.SessionRevoked>().isEmpty())
+        } finally {
+            collectorJob.cancel()
+            realtimeClient.disconnect()
+            shutdownHttpClient(wsHttpClient)
+            testScope.cancel()
+        }
+    }
+
+    @Test(timeout = 10_000)
     fun refreshServer500And502DoesNotClearTokensOrTriggerSessionExpired() = runBlocking {
         val expiredCount = AtomicInteger(0)
+        val httpClient = OkHttpClient.Builder().build()
         val client = WillowApiClient(
             baseUrl = server.url("/v1").toString(),
             tokenStore = tokenStore,
-            httpClient = OkHttpClient.Builder().build(),
+            httpClient = httpClient,
             onSessionExpired = { expiredCount.incrementAndGet() },
         )
         tokenStore.saveTokens(
             AuthTokens(
                 accessToken = "stale-access",
                 refreshToken = "still-valid-refresh",
-                accessTokenExpiresAt = "2026-12-26T10:00:00.000Z",
-                refreshTokenExpiresAt = "2027-01-25T10:00:00.000Z",
+                accessTokenExpiresAt = PAST_ACCESS_EXPIRY,
+                refreshTokenExpiresAt = FUTURE_REFRESH_EXPIRY,
             )
         )
 
-        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":{"code":"INTERNAL","message":"DB down"}}"""))
         try {
-            client.refreshTokens()
-            org.junit.Assert.fail("Expected WillowApiException for HTTP 500")
-        } catch (e: WillowApiException) {
-            assertEquals(500, e.statusCode)
-        }
-        assertEquals("stale-access", tokenStore.getAccessToken())
-        assertEquals("still-valid-refresh", tokenStore.getRefreshToken())
-        assertEquals(0, expiredCount.get())
+            server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":{"code":"INTERNAL","message":"DB down"}}"""))
+            try {
+                client.refreshTokens()
+                org.junit.Assert.fail("Expected WillowApiException for HTTP 500")
+            } catch (e: WillowApiException) {
+                assertEquals(500, e.statusCode)
+            }
+            assertEquals("stale-access", tokenStore.getAccessToken())
+            assertEquals("still-valid-refresh", tokenStore.getRefreshToken())
+            assertEquals(0, expiredCount.get())
 
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(502)
-                .addHeader("Content-Type", "text/html")
-                .setBody("<html><body>502 Bad Gateway</body></html>")
-        )
-        try {
-            client.refreshTokens()
-            org.junit.Assert.fail("Expected WillowApiException for HTTP 502")
-        } catch (e: WillowApiException) {
-            assertEquals(502, e.statusCode)
-            assertFalse(e.message.contains("<html>"))
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(502)
+                    .addHeader("Content-Type", "text/html")
+                    .setBody("<html><body>502 Bad Gateway</body></html>")
+            )
+            try {
+                client.refreshTokens()
+                org.junit.Assert.fail("Expected WillowApiException for HTTP 502")
+            } catch (e: WillowApiException) {
+                assertEquals(502, e.statusCode)
+                assertFalse(e.message.contains("<html>"))
+            }
+            assertEquals("stale-access", tokenStore.getAccessToken())
+            assertEquals("still-valid-refresh", tokenStore.getRefreshToken())
+            assertEquals(0, expiredCount.get())
+        } finally {
+            shutdownHttpClient(httpClient)
         }
-        assertEquals("stale-access", tokenStore.getAccessToken())
-        assertEquals("still-valid-refresh", tokenStore.getRefreshToken())
-        assertEquals(0, expiredCount.get())
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun parallel401RequestsWhenRefreshReturns401TriggerSessionExpiredExactlyOnce() = runBlocking {
         val expiredCount = AtomicInteger(0)
         val refreshCalls = AtomicInteger(0)
+        val meCalls = AtomicInteger(0)
+        val allExpired = CountDownLatch(3)
+        val refreshTokensSent = CopyOnWriteArrayList<String>()
+        val httpClient = OkHttpClient.Builder().build()
         val client = WillowApiClient(
             baseUrl = server.url("/v1").toString(),
             tokenStore = tokenStore,
-            httpClient = OkHttpClient.Builder().build(),
+            httpClient = httpClient,
             onSessionExpired = { expiredCount.incrementAndGet() },
         )
         tokenStore.saveTokens(
             AuthTokens(
                 accessToken = "expired-access",
                 refreshToken = "revoked-refresh",
-                accessTokenExpiresAt = "2026-12-26T10:00:00.000Z",
-                refreshTokenExpiresAt = "2027-01-25T10:00:00.000Z",
+                accessTokenExpiresAt = PAST_ACCESS_EXPIRY,
+                refreshTokenExpiresAt = FUTURE_REFRESH_EXPIRY,
             )
         )
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 return when (request.path) {
-                    "/v1/users/me" -> MockResponse()
-                        .setResponseCode(401)
-                        .setBody("""{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""")
+                    "/v1/users/me" -> {
+                        meCalls.incrementAndGet()
+                        allExpired.countDown()
+                        allExpired.await(2, TimeUnit.SECONDS)
+                        MockResponse()
+                            .setResponseCode(401)
+                            .setBody("""{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""")
+                    }
 
                     "/v1/auth/refresh" -> {
                         refreshCalls.incrementAndGet()
+                        refreshTokensSent.add(JSONObject(request.body.readUtf8()).getString("refreshToken"))
                         Thread.sleep(60)
                         MockResponse()
                             .setResponseCode(401)
@@ -603,35 +697,43 @@ class WillowApiClientTest {
             }
         }
 
-        val outcomes = listOf(
-            async(Dispatchers.IO) { runCatching { client.getMe() } },
-            async(Dispatchers.IO) { runCatching { client.getMe() } },
-            async(Dispatchers.IO) { runCatching { client.getMe() } },
-        ).awaitAll()
+        try {
+            val outcomes = listOf(
+                async(Dispatchers.IO) { runCatching { client.getMe() } },
+                async(Dispatchers.IO) { runCatching { client.getMe() } },
+                async(Dispatchers.IO) { runCatching { client.getMe() } },
+            ).awaitAll()
 
-        assertTrue(outcomes.all { it.isFailure && it.exceptionOrNull() is WillowApiException })
-        assertEquals("Refresh should only execute once when rejected", 1, refreshCalls.get())
-        assertEquals("onSessionExpired must fire exactly once", 1, expiredCount.get())
-        assertNull(tokenStore.getAccessToken())
-        assertNull(tokenStore.getRefreshToken())
+            assertTrue(outcomes.all { it.isFailure && it.exceptionOrNull() is WillowApiException })
+            assertEquals("All 3 requests must collide on 401", 0L, allExpired.count)
+            assertEquals("Refresh should only execute once when rejected", 1, refreshCalls.get())
+            assertEquals(listOf("revoked-refresh"), refreshTokensSent.toList())
+            assertEquals("Must not loop retry after refresh 401", 3, meCalls.get())
+            assertEquals("onSessionExpired must fire exactly once", 1, expiredCount.get())
+            assertNull(tokenStore.getAccessToken())
+            assertNull(tokenStore.getRefreshToken())
+        } finally {
+            shutdownHttpClient(httpClient)
+        }
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun logoutSerializesWithRefreshAndRevokesTokenEvenWhenAccessTokenExpired() = runBlocking {
         val expiredCount = AtomicInteger(0)
         val logoutTokens = CopyOnWriteArrayList<String>()
+        val httpClient = OkHttpClient.Builder().build()
         val client = WillowApiClient(
             baseUrl = server.url("/v1").toString(),
             tokenStore = tokenStore,
-            httpClient = OkHttpClient.Builder().build(),
+            httpClient = httpClient,
             onSessionExpired = { expiredCount.incrementAndGet() },
         )
         tokenStore.saveTokens(
             AuthTokens(
                 accessToken = "expired-access",
                 refreshToken = "refresh-v1",
-                accessTokenExpiresAt = "2026-12-26T10:00:00.000Z",
-                refreshTokenExpiresAt = "2027-01-25T10:00:00.000Z",
+                accessTokenExpiresAt = PAST_ACCESS_EXPIRY,
+                refreshTokenExpiresAt = FUTURE_REFRESH_EXPIRY,
             )
         )
 
@@ -656,8 +758,8 @@ class WillowApiClientTest {
                             {
                               "accessToken": "fresh-access",
                               "refreshToken": "refresh-v2",
-                              "accessTokenExpiresAt": "2026-12-26T12:00:00.000Z",
-                              "refreshTokenExpiresAt": "2027-01-25T12:00:00.000Z"
+                              "accessTokenExpiresAt": "$FUTURE_ACCESS_EXPIRY",
+                              "refreshTokenExpiresAt": "$FUTURE_REFRESH_EXPIRY"
                             }
                             """.trimIndent()
                         )
@@ -667,14 +769,18 @@ class WillowApiClientTest {
             }
         }
 
-        client.logout()
-        assertEquals(listOf("refresh-v2"), logoutTokens)
-        assertNull(tokenStore.getAccessToken())
-        assertNull(tokenStore.getRefreshToken())
-        assertEquals(0, expiredCount.get())
+        try {
+            client.logout()
+            assertEquals(listOf("refresh-v2"), logoutTokens)
+            assertNull(tokenStore.getAccessToken())
+            assertNull(tokenStore.getRefreshToken())
+            assertEquals(0, expiredCount.get())
+        } finally {
+            shutdownHttpClient(httpClient)
+        }
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun html502ErrorResponseDoesNotLeakRawHtmlIntoExceptionMessage() = runBlocking {
         server.enqueue(
             MockResponse()
@@ -693,7 +799,7 @@ class WillowApiClientTest {
         }
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun malformedJsonAndNetworkFailureWrapIntoWillowApiException() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("not-json{{{"))
         try {
@@ -708,10 +814,11 @@ class WillowApiClientTest {
         deadPortServer.start()
         val deadUrl = deadPortServer.url("/v1").toString()
         deadPortServer.shutdown()
+        val offlineHttpClient = OkHttpClient.Builder().build()
         val offlineClient = WillowApiClient(
             baseUrl = deadUrl,
             tokenStore = tokenStore,
-            httpClient = OkHttpClient.Builder().build(),
+            httpClient = offlineHttpClient,
         )
         try {
             offlineClient.requestOtp("+6281234567890")
@@ -719,16 +826,18 @@ class WillowApiClientTest {
         } catch (e: WillowApiException) {
             assertEquals(0, e.statusCode)
             assertEquals("NETWORK_ERROR", e.errorCode)
+        } finally {
+            shutdownHttpClient(offlineHttpClient)
         }
     }
 
-    @Test
+    @Test(timeout = 10_000)
     fun downloadMediaToStreamsBytesToOutputStreamAndAuthTokensRedactsToString() = runBlocking {
         val tokens = AuthTokens(
             accessToken = "super-secret-access",
             refreshToken = "super-secret-refresh",
-            accessTokenExpiresAt = "2026-12-26T12:00:00.000Z",
-            refreshTokenExpiresAt = "2027-01-25T12:00:00.000Z",
+            accessTokenExpiresAt = FUTURE_ACCESS_EXPIRY,
+            refreshTokenExpiresAt = FUTURE_REFRESH_EXPIRY,
         )
         val rendered = tokens.toString()
         assertFalse(rendered.contains("super-secret-access"))
@@ -869,5 +978,12 @@ class WillowApiClientTest {
             )
         )
         assertEquals(largeSize, result.sizeBytes)
+    }
+
+    private companion object {
+        const val PAST_ACCESS_EXPIRY = "2020-01-01T00:00:00.000Z"
+        const val FUTURE_OTP_EXPIRY = "2099-01-01T00:10:00.000Z"
+        const val FUTURE_ACCESS_EXPIRY = "2099-01-01T01:00:00.000Z"
+        const val FUTURE_REFRESH_EXPIRY = "2099-02-01T00:00:00.000Z"
     }
 }
