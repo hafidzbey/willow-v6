@@ -26,6 +26,11 @@ import {
   subscribeRooms,
   uploadAndSendFile,
 } from './lib/matrixAdapter'
+import {
+  identifyWillowUser,
+  resetWillowAnalytics,
+  trackWillowEvent,
+} from './lib/posthog'
 import { createUuid, roomUnread, todayWita } from './lib/helpers'
 import type {
   AssistantResult,
@@ -136,6 +141,7 @@ export default function App() {
       setMe(username)
       setSidebarTab('chats')
       setScreen('chats')
+      identifyWillowUser(username)
       await syncRooms(false)
     },
     [syncRooms]
@@ -211,11 +217,15 @@ export default function App() {
     if (op === 'register' && profileMeta) {
       await saveWillowProfileMeta(profileMeta)
     }
+    trackWillowEvent(op === 'register' ? 'auth_register' : 'auth_login', {
+      method: 'matrix_password',
+    })
     await enterApp(user)
   }
 
   const handleAuthenticateToken = async (token: string, homeserver?: string) => {
     const user = await apiCall<string>('loginWithToken', { token, homeserver })
+    trackWillowEvent('auth_qr_login', { method: 'matrix_qr' })
     await enterApp(user)
   }
 
@@ -229,6 +239,8 @@ export default function App() {
   }, [])
 
   const handleLogout = async () => {
+    trackWillowEvent('auth_logout')
+    resetWillowAnalytics()
     await apiCall('logout', {}, me).catch(() => {})
     resetToAuth()
   }
@@ -371,6 +383,7 @@ export default function App() {
   const handleCreateChat = async (kind: RoomKind, name: string, members: string) => {
     try {
       const id = await apiCall<string>('create', { kind, name, members }, me)
+      trackWillowEvent('chat_room_created', { kind })
       setModal(null)
       await openRoom(id)
     } catch (err: any) {
@@ -462,6 +475,7 @@ export default function App() {
     setSidebarTab(next)
     setActiveCall(null)
     setScreen(next)
+    trackWillowEvent('nav_tab_changed', { tab: next })
     if (next !== 'chats') {
       setActiveRoom(null)
       setRoomId(null)
@@ -506,6 +520,7 @@ export default function App() {
           rooms={rooms}
           activeCall={null}
           onStartCall={(id, name, kind) => {
+            trackWillowEvent('call_started', { kind })
             setActiveCall({ id, name, kind })
             setScreen('calls')
           }}
@@ -693,6 +708,7 @@ export default function App() {
               onTyping={(isTyping) => void sendMatrixTyping(activeRoom.id, isTyping)}
               onOpenMessageMenu={(msg) => setModal({ type: 'message', message: msg })}
               onStartCall={(kind) => {
+                trackWillowEvent('call_started', { kind })
                 setActiveCall({ id: activeRoom.id, name: activeRoom.name, kind })
               }}
             />

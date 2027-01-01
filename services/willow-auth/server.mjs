@@ -6,6 +6,8 @@ const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || 'https://web.willowchat.biz.
 const OTP_EXSENDER_API_KEY = process.env.OTP_EXSENDER_API_KEY || ''
 const OTP_EXSENDER_URL = process.env.OTP_EXSENDER_URL || ''
 const OTP_PEPPER = process.env.OTP_PEPPER || crypto.randomBytes(32).toString('hex')
+const POSTHOG_KEY = process.env.VITE_PUBLIC_POSTHOG_KEY || process.env.POSTHOG_KEY || ''
+const POSTHOG_HOST = process.env.VITE_PUBLIC_POSTHOG_HOST || process.env.POSTHOG_HOST || 'https://us.i.posthog.com'
 
 const PAIR_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const MAX_BODY_BYTES = 64 * 1024
@@ -157,6 +159,14 @@ async function handleRequest(req, res) {
       ok: true,
       service: 'willow-auth',
       otpProvider: smsConfigured ? 'exsender' : 'sandbox_preview',
+    })
+  }
+
+  // Public runtime client config (write-only client ingestion keys only)
+  if (req.method === 'GET' && pathname === '/api/auth/public-config') {
+    return sendJson(res, 200, {
+      posthogKey: POSTHOG_KEY,
+      posthogHost: POSTHOG_HOST,
     })
   }
 

@@ -11,10 +11,12 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@posthog/react": "^1.11.4",
     "@stream-io/audio-filters-web": "^0.12.3",
     "@stream-io/video-react-sdk": "^1.48.2",
     "lucide-react": "^1.96.0",
     "matrix-js-sdk": "^45.4.0",
+    "posthog-js": "^1.469.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

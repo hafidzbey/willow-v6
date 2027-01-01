@@ -48,6 +48,8 @@ services:
       args:
         VITE_MATRIX_HOMESERVER_URL: ${MATRIX_PUBLIC_URL:-https://matrix.willowchat.biz.id}
         VITE_STREAM_API_KEY: ${VITE_STREAM_API_KEY:-}
+        VITE_PUBLIC_POSTHOG_KEY: ${VITE_PUBLIC_POSTHOG_KEY:-}
+        VITE_PUBLIC_POSTHOG_HOST: ${VITE_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}
     container_name: willow-v6-web
     restart: unless-stopped
 
@@ -61,6 +63,8 @@ services:
     environment:
       PORT: "4100"
       PUBLIC_ORIGIN: ${WEB_PUBLIC_URL:-https://web.willowchat.biz.id}
+      VITE_PUBLIC_POSTHOG_KEY: ${VITE_PUBLIC_POSTHOG_KEY:-}
+      VITE_PUBLIC_POSTHOG_HOST: ${VITE_PUBLIC_POSTHOG_HOST:-https://us.i.posthog.com}
 
   stream-token:
     build:
