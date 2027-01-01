@@ -4,7 +4,7 @@ ARG VITE_MATRIX_HOMESERVER_URL=https://matrix.willowchat.biz.id
 ENV VITE_MATRIX_HOMESERVER_URL=$VITE_MATRIX_HOMESERVER_URL
 
 COPY package*.json ./
-RUN npm ci
+RUN npm install
 COPY . .
 RUN npm run build
 
