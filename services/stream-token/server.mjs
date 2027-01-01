@@ -29,7 +29,7 @@ function getClient() {
   if (!STREAM_API_KEY || !STREAM_API_SECRET) {
     throw new Error('STREAM_API_KEY and STREAM_API_SECRET must be set in environment')
   }
-  return new StreamClient(STREAM_API_KEY, STREAM_API_SECRET)
+  return new StreamClient(STREAM_API_KEY, STREAM_API_SECRET, { timeout: 15000 })
 }
 
 app.get('/api/stream/health', (_req, res) => {
