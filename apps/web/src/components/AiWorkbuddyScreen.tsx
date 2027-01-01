@@ -1,13 +1,7 @@
-import { useState, type FormEvent } from 'react'
-import {
-  CheckSquare,
-  FileText,
-  Mic,
-  PenLine,
-  Search,
-  Send,
-  Sparkles,
-} from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Clock, Lock, Search, Send } from 'lucide-react'
+import { formatChatTime } from '../lib/helpers'
+import { getPrivacyPrefs } from '../lib/matrixAdapter'
 import type { ChatRoom } from '../types'
 
 interface AiWorkbuddyScreenProps {
@@ -15,150 +9,204 @@ interface AiWorkbuddyScreenProps {
   onOpenRoom: (roomId: string) => void
 }
 
+const PAGE_SIZE = 8
+
 export function AiWorkbuddyScreen({ rooms, onOpenRoom }: AiWorkbuddyScreenProps) {
   const [query, setQuery] = useState('')
-  const [answer, setAnswer] = useState<string | null>(null)
-  const [matches, setMatches] = useState<Array<{ room: ChatRoom; text: string; by: string }>>([])
+  const [searched, setSearched] = useState('')
+  const [limit, setLimit] = useState(PAGE_SIZE)
+  const [includePrivateLocal, setIncludePrivateLocal] = useState(false)
 
-  const runSearch = (q: string) => {
-    const clean = q.trim().toLowerCase()
-    if (!clean) return
-    const found: Array<{ room: ChatRoom; text: string; by: string }> = []
-    for (const r of rooms) {
-      for (const m of r.messages) {
-        if (m.eligible !== false && m.text.toLowerCase().includes(clean)) {
-          found.push({ room: r, text: m.text, by: m.by })
+  useEffect(() => {
+    let active = true
+    getPrivacyPrefs()
+      .then((prefs) => {
+        if (active && !prefs.privateRoomDefault) {
+          // Still keep opt-in false by default for local search safety
+          setIncludePrivateLocal(false)
         }
-      }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
     }
-    setMatches(found.slice(0, 8))
-    setAnswer(
-      found.length > 0
-        ? `Ditemukan ${found.length} pesan terkait "${q}".`
-        : `Belum ada pesan yang cocok dengan "${q}".`
-    )
-  }
+  }, [])
+
+  const found = useMemo(() => {
+    const clean = searched.trim().toLowerCase()
+    if (!clean) return []
+    return rooms
+      .filter((room) => includePrivateLocal || room.kind !== 'Private Room')
+      .flatMap((room) =>
+        room.messages
+          .filter((m) => {
+            if (!m.text.toLowerCase().includes(clean)) return false
+            if (!includePrivateLocal && room.kind === 'Workspace' && m.eligible === false) {
+              return false
+            }
+            return true
+          })
+          .map((m) => ({
+            id: m.id,
+            roomId: room.id,
+            roomName: room.name,
+            roomKind: room.kind,
+            by: m.by,
+            text: m.text,
+            time: m.time,
+          }))
+      )
+      .sort((a, b) => b.time - a.time)
+  }, [rooms, searched, includePrivateLocal])
+
+  const matches = found.slice(0, limit)
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    runSearch(query)
+    const trimmed = query.trim()
+    setSearched(trimmed)
+    setLimit(PAGE_SIZE)
   }
 
-  const actions = [
-    {
-      icon: FileText,
-      label: 'Summarize conversations',
-      onClick: () => {
-        const total = rooms.reduce((acc, r) => acc + r.messages.length, 0)
-        setMatches([])
-        setAnswer(
-          `Kamu memiliki ${rooms.length} ruang obrolan aktif dengan total ${total} pesan tersinkron via Matrix v1.20.`
-        )
-      },
-    },
-    {
-      icon: CheckSquare,
-      label: 'Turn chat into tasks',
-      onClick: () => runSearch('tolong'),
-    },
-    {
-      icon: PenLine,
-      label: 'Draft a reply',
-      onClick: () => {
-        setMatches([])
-        setAnswer(
-          'Draft balasan cepat: "Siap, sudah saya cek dan sedang diproses. Update menyusul ya!"'
-        )
-      },
-    },
-    {
-      icon: Search,
-      label: 'Find any information',
-      onClick: () => runSearch('halo'),
-    },
-  ]
+  const resultSummary = !searched
+    ? null
+    : found.length === 0
+      ? `Belum ada pesan yang cocok dengan "${searched}".`
+      : found.length > matches.length
+        ? `Menampilkan ${matches.length} dari ${found.length} pesan terbaru untuk "${searched}".`
+        : `Ditemukan ${found.length} pesan terbaru untuk "${searched}".`
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-white">
-      <header className="px-4 pb-2 pt-4 text-center">
-        <h1 className="text-[20px] font-extrabold tracking-[-0.02em] text-willow-ink">
-          AI Workbuddy
-        </h1>
-        <p className="mt-0.5 text-[12.5px] text-willow-muted">
-          Your AI partner for work and communication.
+      <header className="border-b border-willow-border px-4 pb-3 pt-4">
+        <div className="flex items-center justify-center gap-2">
+          <h1 className="text-[20px] font-extrabold tracking-[-0.02em] text-willow-ink">
+            Pencarian Pesan
+          </h1>
+          <span className="rounded-full bg-willow-light px-2.5 py-0.5 text-[10.5px] font-bold text-willow-wordmark">
+            Lokal
+          </span>
+        </div>
+        <p className="mt-1 text-center text-[12.5px] text-willow-muted">
+          Cari pesan lintas ruang di perangkat ini. Fitur AI Workbuddy (ringkasan &amp; draf) segera hadir.
         </p>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-4 pb-4">
-        {/* Glowing Orb matching Brand Board */}
-        <div className="my-5 flex justify-center">
-          <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-[radial-gradient(circle_at_35%_35%,#5CFF9D_0%,#00C853_55%,#0B7A3E_100%)] shadow-[0_12px_36px_rgba(0,200,83,0.38)]">
-            <Sparkles className="h-10 w-10 text-white" />
+      <div className="flex-1 overflow-y-auto px-4 pb-4 pt-3.5">
+        {/* Honest beta status banner */}
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-[12px] text-amber-950">
+          <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <div>
+            <p className="font-bold">AI Workbuddy segera hadir</p>
+            <p className="mt-0.5 text-amber-900">
+              Layar ini saat ini hanya melakukan pencarian teks langsung dari pesan yang sudah tersinkron di perangkat Anda — belum terhubung ke model AI.
+            </p>
           </div>
         </div>
 
-        {/* 2x2 Quick Action Cards */}
-        <div className="grid grid-cols-2 gap-2.5">
-          {actions.map((act) => {
-            const Icon = act.icon
-            return (
-              <button
-                key={act.label}
-                type="button"
-                onClick={act.onClick}
-                className="flex cursor-pointer flex-col items-start gap-2 rounded-2xl border border-willow-border bg-willow-surface/70 p-3.5 text-left transition hover:border-willow-primary/40 hover:bg-willow-light/50"
-              >
-                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-willow-light text-willow-dark">
-                  <Icon className="h-4 w-4" />
-                </span>
-                <span className="text-[12.5px] font-semibold leading-snug text-willow-ink">
-                  {act.label}
-                </span>
-              </button>
-            )
-          })}
-        </div>
+        {/* Opt-in privacy filter */}
+        <label
+          htmlFor="search-include-private"
+          className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-willow-border bg-willow-surface/60 px-3.5 py-2.5"
+        >
+          <div className="flex items-center gap-2">
+            <Lock className="h-4 w-4 shrink-0 text-willow-muted" />
+            <span className="text-[12.5px] font-medium text-willow-ink">
+              Sertakan pesan dari ruang privat (lokal saja)
+            </span>
+          </div>
+          <input
+            id="search-include-private"
+            type="checkbox"
+            checked={includePrivateLocal}
+            onChange={(e) => {
+              setIncludePrivateLocal(e.target.checked)
+              setLimit(PAGE_SIZE)
+            }}
+            className="h-4 w-4 shrink-0 accent-[#00C853]"
+          />
+        </label>
 
-        {answer && (
-          <div className="mt-4 rounded-2xl border border-willow-primary/25 bg-willow-light/60 p-3.5">
-            <p className="text-[13.5px] font-medium text-willow-ink">{answer}</p>
+        {!searched && (
+          <div className="my-10 flex flex-col items-center text-center text-willow-muted">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-willow-light text-willow-dark">
+              <Search className="h-6 w-6" />
+            </span>
+            <p className="mt-3 text-[14px] font-semibold text-willow-ink">
+              Mulai cari pesan Anda
+            </p>
+            <p className="mt-1 max-w-xs text-[12.5px]">
+              Ketik kata kunci di kolom bawah untuk melihat hasil terbaru dari semua ruang yang tersinkron.
+            </p>
+          </div>
+        )}
+
+        {resultSummary && (
+          <div className="mt-4 rounded-2xl border border-willow-primary/25 bg-willow-light/55 p-3.5">
+            <p className="text-[13px] font-semibold text-willow-wordmark">
+              {resultSummary}
+            </p>
+
             {matches.length > 0 && (
-              <div className="mt-2.5 space-y-1.5">
-                {matches.map((m, idx) => (
+              <div className="mt-2.5 space-y-2">
+                {matches.map((m) => (
                   <button
-                    key={idx}
+                    key={`${m.roomId}:${m.id}`}
                     type="button"
-                    onClick={() => onOpenRoom(m.room.id)}
-                    className="block w-full cursor-pointer rounded-xl bg-white px-3 py-2 text-left text-[12.5px] shadow-2xs hover:bg-willow-surface"
+                    onClick={() => onOpenRoom(m.roomId)}
+                    className="block w-full cursor-pointer rounded-xl bg-white px-3 py-2.5 text-left shadow-2xs transition hover:bg-willow-surface"
                   >
-                    <span className="font-bold text-willow-dark">
-                      {m.room.name} · {m.by}:{' '}
-                    </span>
-                    <span className="text-willow-ink">{m.text}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[12px] font-bold text-willow-dark">
+                        {m.roomName} · {m.by}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-willow-muted">
+                        {formatChatTime(m.time)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 line-clamp-3 text-[12.5px] text-willow-ink">
+                      {m.text}
+                    </p>
                   </button>
                 ))}
               </div>
+            )}
+
+            {found.length > matches.length && (
+              <button
+                type="button"
+                onClick={() => setLimit((prev) => prev + PAGE_SIZE)}
+                className="mt-3 w-full cursor-pointer rounded-full border border-willow-border bg-white py-2 text-[12.5px] font-semibold text-willow-dark hover:bg-willow-surface"
+              >
+                Tampilkan lebih banyak ({found.length - matches.length} tersisa)
+              </button>
             )}
           </div>
         )}
       </div>
 
-      {/* Bottom Ask Workbuddy bar */}
+      {/* Bottom message search bar */}
       <form
         onSubmit={handleSubmit}
         className="flex items-center gap-2 border-t border-willow-border bg-white px-3.5 py-2.5"
       >
+        <label htmlFor="message-search-input" className="sr-only">
+          Cari pesan
+        </label>
         <input
+          id="message-search-input"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Ask Workbuddy..."
+          placeholder="Ketik kata kunci pencarian…"
           className="flex-1 rounded-full bg-willow-surface px-4 py-2.5 text-[14px] text-willow-ink outline-none placeholder:text-willow-muted focus:ring-2 focus:ring-willow-primary/25"
         />
         <button
           type="submit"
-          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-willow-primary text-white"
+          aria-label="Cari pesan"
+          disabled={!query.trim()}
+          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-willow-primary text-white disabled:cursor-not-allowed disabled:opacity-45"
         >
-          {query.trim() ? <Send className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          {query.trim() ? <Send className="h-4 w-4" /> : <Search className="h-4 w-4" />}
         </button>
       </form>
     </div>

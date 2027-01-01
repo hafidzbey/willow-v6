@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Plus, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { Plus, RefreshCw, Search, X } from 'lucide-react'
 import { formatChatTime, roomUnread } from '../lib/helpers'
 import type { ChatRoom } from '../types'
 
@@ -140,7 +140,7 @@ export function ChatsScreen({
 
       {/* Chat List */}
       <div className="flex-1 overflow-y-auto px-2 pb-3">
-        {/* Pinned AI Workbuddy quick row when on All or AI */}
+        {/* Pinned Pencarian Pesan quick row when on All or AI */}
         {(filter === 'All' || filter === 'AI') && !search.trim() && (
           <button
             type="button"
@@ -148,17 +148,17 @@ export function ChatsScreen({
             className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition hover:bg-willow-surface"
           >
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-willow-primary text-white shadow-[0_4px_14px_rgba(0,200,83,0.28)]">
-              <Sparkles className="h-5 w-5" />
+              <Search className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-[15px] font-semibold text-willow-ink">
-                  Willow AI Workbuddy
+                  Pencarian Pesan
                 </span>
-                <span className="text-[11px] font-medium text-willow-primary">AI</span>
+                <span className="text-[11px] font-medium text-willow-primary">Cari</span>
               </div>
               <p className="truncate text-[13px] text-willow-muted">
-                Ringkas obrolan & ubah chat jadi tugas otomatis
+                Cari pesan terbaru lintas ruang · AI segera hadir
               </p>
             </div>
           </button>

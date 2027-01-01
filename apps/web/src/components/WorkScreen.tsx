@@ -79,7 +79,7 @@ export function WorkScreen({
     { icon: Calendar, label: 'Kalender', onClick: () => setSubView('calendar') },
     { icon: FolderOpen, label: 'Drive & Office', onClick: () => setSubView('drive') },
     { icon: Users, label: 'Team (5/5)', onClick: () => setSubView('team') },
-    { icon: Sparkles, label: 'AI Workbuddy', onClick: onOpenAi },
+    { icon: Sparkles, label: 'Pencarian Pesan', onClick: onOpenAi },
   ]
 
   return (

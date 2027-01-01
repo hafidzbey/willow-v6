@@ -291,7 +291,8 @@ function buildRoomFromSdk(room: Room, client: MatrixClient): ChatRoom {
     ''
   )
   const privacyContent = privacyEvent?.getContent()
-  if (privacyContent?.mode === 'AI_WORKSPACE') {
+  const isAiWorkspace = privacyContent?.mode === 'AI_WORKSPACE'
+  if (isAiWorkspace) {
     kind = 'Workspace'
     if (Array.isArray(privacyContent.consented)) {
       for (const u of privacyContent.consented) yesSet.add(String(u))
@@ -335,14 +336,19 @@ function buildRoomFromSdk(room: Room, client: MatrixClient): ChatRoom {
       const info = content.info || {}
       const body = String(content.body || '')
       const taskMeta = taskStateMap.get(eventId)
+      const senderShort = shortUser(ev.getSender() || '')
 
       msgMap.set(eventId, {
         id: eventId,
-        by: shortUser(ev.getSender() || ''),
+        by: senderShort,
         text: body,
         time: ev.getTs() || Date.now(),
         pinned: pinnedIds.has(eventId),
-        eligible: !content['id.willow.exclude_ai'],
+        eligible: Boolean(
+          isAiWorkspace &&
+            !content['id.willow.exclude_ai'] &&
+            (yesSet.size === 0 || yesSet.has(senderShort))
+        ),
         reactions: msgMap.get(eventId)?.reactions || [],
         ...((isImage || isFile) && mediaUrl
           ? {
@@ -937,9 +943,9 @@ export async function matrixApiCall<T = unknown>(
     const q = String(data.q || '').toLowerCase()
     const room = client.getRoom(roomId)
     const built = room ? buildRoomFromSdk(room, client) : null
-    const items = (built?.messages || []).filter(
-      (m) => m.eligible !== false && m.text.toLowerCase().includes(q)
-    )
+    const items = (built?.messages || [])
+      .filter((m) => m.eligible === true && m.text.toLowerCase().includes(q))
+      .sort((a, b) => b.time - a.time)
     const res: AssistantResult = {
       answer: items.length
         ? `Ditemukan ${items.length} pesan yang cocok di ruang ini.`
@@ -955,8 +961,9 @@ export async function matrixApiCall<T = unknown>(
     const room = client.getRoom(roomId)
     const built = room ? buildRoomFromSdk(room, client) : null
     const proposals: TaskProposal[] = (built?.messages || [])
-      .filter((m) => m.eligible !== false && !m.tag && /\b(tolong|cek|buat|kirim|review|siapkan)\b/i.test(m.text))
-      .slice(-5)
+      .filter((m) => m.eligible === true && !m.tag && /\b(tolong|cek|buat|kirim|review|siapkan)\b/i.test(m.text))
+      .sort((a, b) => b.time - a.time)
+      .slice(0, 5)
       .map((m) => ({
         id: m.id,
         by: m.by,

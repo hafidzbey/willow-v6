@@ -49,12 +49,12 @@ export function MeScreen({
   const rows = [
     { icon: CreditCard, label: 'Paket & Kuota', sub: 'Gratis · 30 menit Notulen AI', onClick: () => setSubView('billing') },
     { icon: User, label: 'Akun Saya', sub: `@${me}:${hs}` },
-    { icon: Shield, label: 'Privasi & Keamanan', sub: 'PRIVATE_ROOM & E2EE', onClick: () => setSubView('privacy') },
+    { icon: Shield, label: 'Privasi & Keamanan', sub: 'PRIVATE_ROOM & HTTPS/TLS', onClick: () => setSubView('privacy') },
     { icon: Bell, label: 'Notifikasi', sub: 'Aktif' },
     { icon: Laptop, label: 'Perangkat & Sinkronisasi', sub: 'Matrix v1.20', onClick: () => setSubView('devices') },
     { icon: Layers, label: 'Workspace', onClick: onOpenWork },
-    { icon: Sparkles, label: 'AI Workbuddy', onClick: onOpenAi },
-    { icon: Palette, label: 'Tampilan & Tema', sub: 'Willow Brand Green', onClick: () => setSubView('appearance') },
+    { icon: Sparkles, label: 'Pencarian Pesan', sub: 'AI Workbuddy segera hadir', onClick: onOpenAi },
+    { icon: Palette, label: 'Tampilan & Tema', sub: 'Willow Hijau', onClick: () => setSubView('appearance') },
   ]
 
   return (
