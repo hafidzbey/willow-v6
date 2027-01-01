@@ -27,9 +27,10 @@ function renderItemText(item: string | AiCatchUpItem): string {
 export function AiWorkbuddyScreen({ rooms, onOpenRoom }: AiWorkbuddyScreenProps) {
   const [tab, setTab] = useState<'catchup' | 'search'>('catchup')
 
-  // Real backend AI Catch Up & Consent (PostgreSQL + AI_PROVIDER=local)
+  // Real backend AI Catch Up & Consent (PostgreSQL + AI_PROVIDER=local).
+  // Server enforces ADR-0002: AI actions are only permitted in ORGANIZATION Workspace rooms.
   const eligibleRooms = useMemo(
-    () => rooms.filter((r) => r.kind !== 'Private Room'),
+    () => rooms.filter((r) => r.kind === 'Workspace'),
     [rooms]
   )
   const [selectedRoomId, setSelectedRoomId] = useState<string>('')
@@ -193,7 +194,7 @@ export function AiWorkbuddyScreen({ rooms, onOpenRoom }: AiWorkbuddyScreenProps)
           <div className="space-y-3.5">
             {eligibleRooms.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-willow-border p-5 text-center text-[13px] text-willow-muted">
-                Belum ada ruang non-pribadi (`Group` / `Workspace`) yang bisa dianalisis. Ruang `PRIVATE_ROOM` otomatis dikecualikan dari AI.
+                Belum ada ruang <b>Workspace</b> organisasi. Sesuai ADR-0002, AI Catch Up dan izin AI hanya tersedia di ruang Workspace — obrolan pribadi dan grup personal otomatis dikecualikan.
               </div>
             ) : (
               <>

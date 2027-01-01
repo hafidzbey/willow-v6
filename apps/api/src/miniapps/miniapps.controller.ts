@@ -4,13 +4,21 @@ import {
   Post,
   UseGuards,
   HttpCode,
-  Param,
   Query,
+  createParamDecorator,
+  type ExecutionContext,
 } from '@nestjs/common'
+import type { Request } from 'express'
 import { randomUUID } from 'node:crypto'
 import { AuthGuard } from '../auth/auth.guard'
 import { CurrentUser, type AuthContext } from '../auth/current-user.decorator'
 import { Errors } from '../common/errors'
+
+const RawIdParam = createParamDecorator((_data: unknown, ctx: ExecutionContext): string => {
+  const req = ctx.switchToHttp().getRequest<Request>()
+  const id = req.params?.id
+  return typeof id === 'string' ? id : ''
+})
 
 export interface MiniAppMetadata {
   id: string
@@ -84,7 +92,7 @@ export class MiniAppsController {
   }
 
   @Get(':id')
-  async getDetails(@Param('id') id: string) {
+  async getDetails(@RawIdParam() id: string) {
     if (!id || !id.trim()) throw Errors.notFound('Mini app')
     const app = this.catalog.find((a) => a.id === id)
     if (!app) {
@@ -97,7 +105,7 @@ export class MiniAppsController {
   @HttpCode(200)
   async createLaunchToken(
     @CurrentUser() auth: AuthContext,
-    @Param('id') id: string,
+    @RawIdParam() id: string,
   ) {
     if (!auth?.userId) throw Errors.unauthenticated()
     if (!id || !id.trim()) throw Errors.notFound('Mini app')
